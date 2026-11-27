@@ -5,13 +5,19 @@ import 'package:go_router/go_router.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
+import '../../../data/models/artist.dart';
+import '../../../data/models/music_source.dart';
 import '../../../shared/widgets/lyrics_sheet.dart';
 import '../../../shared/widgets/media_card.dart';
 import '../../../shared/widgets/muse_artwork.dart';
 import '../../../shared/widgets/section_header.dart';
 import '../../../shared/widgets/track_list_tile.dart';
+import '../../artists/presentation/artist_detail_sheet.dart';
+import '../../library/domain/library_models.dart';
+import '../../library/presentation/library_controller.dart';
 import '../../player/domain/playback_models.dart';
 import '../../player/presentation/player_controller.dart';
+import '../../playlists/presentation/playlist_dialogs.dart';
 import '../data/mock_home_data.dart';
 import 'home_providers.dart';
 
@@ -25,6 +31,9 @@ class HomeScreen extends ConsumerWidget {
     final selectedFilter = ref.watch(homeFilterProvider);
     final playerState = ref.watch(playerProvider);
     final playerNotifier = ref.read(playerProvider.notifier);
+    final libSnapshot =
+        ref.watch(libraryControllerProvider).value ?? const LibrarySnapshot();
+    final recentRealTracks = libSnapshot.recentUniqueTracks;
 
     final filteredTracks = selectedFilter == 'All'
         ? MockHomeCatalog.recommendedTracks
@@ -102,18 +111,8 @@ class HomeScreen extends ConsumerWidget {
                 actions: [
                   IconButton(
                     icon: const Icon(Icons.history_rounded),
-                    tooltip: 'Listening history (Phase 6)',
-                    onPressed: () {
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Listening history tracking arrives in Phase 6.',
-                            ),
-                          ),
-                        );
-                    },
+                    tooltip: 'Listening history',
+                    onPressed: () => context.push(RoutePaths.libraryHistory),
                   ),
                   IconButton(
                     icon: const Icon(Icons.settings_outlined),
@@ -151,28 +150,70 @@ class HomeScreen extends ConsumerWidget {
                     // ── Recently Played ────────────────────
                     MuseSectionHeader(
                       title: 'Recently Played',
-                      subtitle: 'Jump back into recent sessions',
-                      actionLabel: 'Library',
-                      onAction: () => context.go(RoutePaths.library_),
+                      subtitle: recentRealTracks.isNotEmpty
+                          ? 'Saved listening history across sessions'
+                          : 'Jump back into recent sessions',
+                      actionLabel: recentRealTracks.isNotEmpty
+                          ? 'History'
+                          : 'Library',
+                      onAction: () => context.go(
+                        recentRealTracks.isNotEmpty
+                            ? RoutePaths.libraryHistory
+                            : RoutePaths.library_,
+                      ),
                     ),
                     const SizedBox(height: MuseSpacing.md),
-                    _HorizontalMediaStrip(
-                      height: cardWidth + 88,
-                      itemCount: MockHomeCatalog.recentlyPlayed.length,
-                      itemBuilder: (i) {
-                        final item = MockHomeCatalog.recentlyPlayed[i];
-                        return MuseMediaCard(
-                          width: cardWidth,
-                          title: item.title,
-                          subtitle: item.subtitle,
-                          accentColor: item.coverColor,
-                          fallbackIcon: item.coverIcon,
-                          sourceLabel: item.source.label,
-                          sourceColor: item.source.accentColor,
-                          onTap: () => handleCollectionTap(item),
-                        );
-                      },
-                    ),
+                    if (recentRealTracks.isNotEmpty)
+                      _HorizontalMediaStrip(
+                        height: cardWidth + 88,
+                        itemCount: recentRealTracks.length,
+                        itemBuilder: (i) {
+                          final track = recentRealTracks[i];
+                          final primary = track.primarySource;
+                          return MuseMediaCard(
+                            width: cardWidth,
+                            title: track.title,
+                            subtitle: track.artistName,
+                            accentColor:
+                                primary?.providerType.accentColor ??
+                                MuseColors.primary,
+                            imageUrl: track.artworkUrl,
+                            sourceLabel:
+                                primary?.providerType.displayName ?? 'History',
+                            sourceColor:
+                                primary?.providerType.accentColor ??
+                                MuseColors.primary,
+                            onTap: () {
+                              final queue = recentRealTracks
+                                  .where((t) => t.isPlayable)
+                                  .map(PlayableItem.fromTrack)
+                                  .toList();
+                              playerNotifier.playItem(
+                                PlayableItem.fromTrack(track),
+                                queue: queue,
+                              );
+                            },
+                          );
+                        },
+                      )
+                    else
+                      _HorizontalMediaStrip(
+                        height: cardWidth + 88,
+                        itemCount: MockHomeCatalog.recentlyPlayed.length,
+                        itemBuilder: (i) {
+                          final item = MockHomeCatalog.recentlyPlayed[i];
+                          return MuseMediaCard(
+                            width: cardWidth,
+                            title: item.title,
+                            subtitle: item.subtitle,
+                            accentColor: item.coverColor,
+                            fallbackIcon: item.coverIcon,
+                            sourceLabel: item.source.label,
+                            sourceColor: item.source.accentColor,
+                            onTap: () => handleCollectionTap(item),
+                          );
+                        },
+                      ),
                     const SizedBox(height: MuseSpacing.xxl),
 
                     // ── Personalized Mixes ─────────────────
@@ -231,7 +272,13 @@ class HomeScreen extends ConsumerWidget {
                       isWide: isWide,
                       playerState: playerState,
                       onTap: handleTrackTap,
-                      onToggleLike: playerNotifier.toggleLike,
+                      onToggleLike: (track) => playerNotifier.toggleLikeTrack(
+                        PlayableItem.fromMockTrack(track).toTrack(),
+                      ),
+                      onAddToPlaylist: (track) => showAddToPlaylistSheet(
+                        context,
+                        PlayableItem.fromMockTrack(track).toTrack(),
+                      ),
                       onViewLyrics: (track) => showMuseLyricsSheet(
                         context,
                         title: track.title,
@@ -263,17 +310,17 @@ class HomeScreen extends ConsumerWidget {
                           accentColor: artist.accentColor,
                           monogram: artist.initials,
                           isCircular: true,
-                          onTap: () {
-                            ScaffoldMessenger.of(context)
-                              ..hideCurrentSnackBar()
-                              ..showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    '${artist.name} (${artist.country}) — artist views arrive in Phase 4.',
-                                  ),
-                                ),
-                              );
-                          },
+                          onTap: () => showArtistDetailSheet(
+                            context,
+                            Artist(
+                              id: artist.id,
+                              name: artist.name,
+                              providerType: MusicProviderType.jamendo,
+                              providerArtistId: artist.id,
+                              genres: [artist.genre],
+                              country: artist.country,
+                            ),
+                          ),
                         );
                       },
                     ),
@@ -572,6 +619,7 @@ class _RecommendedTracksSection extends StatelessWidget {
     required this.playerState,
     required this.onTap,
     required this.onToggleLike,
+    required this.onAddToPlaylist,
     required this.onViewLyrics,
   });
 
@@ -579,7 +627,8 @@ class _RecommendedTracksSection extends StatelessWidget {
   final bool isWide;
   final PlayerState playerState;
   final ValueChanged<MockTrack> onTap;
-  final ValueChanged<String> onToggleLike;
+  final ValueChanged<MockTrack> onToggleLike;
+  final ValueChanged<MockTrack> onAddToPlaylist;
   final ValueChanged<MockTrack> onViewLyrics;
 
   @override
@@ -623,7 +672,8 @@ class _RecommendedTracksSection extends StatelessWidget {
       isLiked: playerState.isLiked(track.id),
       duration: track.duration,
       onTap: () => onTap(track),
-      onToggleLike: () => onToggleLike(track.id),
+      onToggleLike: () => onToggleLike(track),
+      onAddToPlaylist: () => onAddToPlaylist(track),
       onViewLyrics: () => onViewLyrics(track),
     );
   }

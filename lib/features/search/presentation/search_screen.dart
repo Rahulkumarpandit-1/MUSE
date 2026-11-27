@@ -16,8 +16,13 @@ import '../../../shared/widgets/muse_artwork.dart';
 import '../../../shared/widgets/section_header.dart';
 import '../../../shared/widgets/source_badge.dart';
 import '../../../shared/widgets/track_list_tile.dart';
+import '../../albums/presentation/album_detail_sheet.dart';
+import '../../artists/presentation/artist_detail_sheet.dart';
+import '../../library/domain/library_models.dart';
+import '../../library/presentation/library_controller.dart';
 import '../../player/domain/playback_models.dart';
 import '../../player/presentation/player_controller.dart';
+import '../../playlists/presentation/playlist_dialogs.dart';
 import 'search_providers.dart';
 
 /// Unified search screen across configured MUSE providers.
@@ -124,6 +129,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final notifier = ref.read(searchProvider.notifier);
     final playerState = ref.watch(playerProvider);
     final playerNotifier = ref.read(playerProvider.notifier);
+    final libSnapshot =
+        ref.watch(libraryControllerProvider).value ?? const LibrarySnapshot();
+
+    ref.listen<String>(searchProvider.select((s) => s.queryText), (_, next) {
+      if (_controller.text != next) {
+        _controller.text = next;
+        _controller.selection = TextSelection.collapsed(offset: next.length);
+      }
+    });
 
     return Scaffold(
       backgroundColor: MuseColors.background,
@@ -212,9 +226,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         activeTrackId: playerState.currentItem?.id ?? '',
                         isPlaying: playerState.isPlaying,
                         isLiked: playerState.isLiked,
+                        isStationSaved: libSnapshot.isStationSaved,
                         onTrackTap: (track) =>
                             _handleTrackTap(track, state.results!.tracks),
-                        onToggleLike: playerNotifier.toggleLike,
+                        onToggleLike: playerNotifier.toggleLikeTrack,
+                        onAddToPlaylist: (track) =>
+                            showAddToPlaylistSheet(context, track),
                         onViewLyrics: (track) {
                           final localSource = track.sources
                               .where(
@@ -233,6 +250,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         },
                         onStationTap: (station) =>
                             _handleStationTap(station, state.results!.stations),
+                        onToggleSaveStation: (station) => ref
+                            .read(libraryControllerProvider.notifier)
+                            .toggleSaveStation(station),
                         onResetFilters: notifier.resetFilters,
                       ),
 
@@ -649,10 +669,13 @@ class _SearchResultsBody extends StatelessWidget {
     required this.activeTrackId,
     required this.isPlaying,
     required this.isLiked,
+    required this.isStationSaved,
     required this.onTrackTap,
     required this.onToggleLike,
+    required this.onAddToPlaylist,
     required this.onViewLyrics,
     required this.onStationTap,
+    required this.onToggleSaveStation,
     required this.onResetFilters,
   });
 
@@ -661,10 +684,13 @@ class _SearchResultsBody extends StatelessWidget {
   final String activeTrackId;
   final bool isPlaying;
   final bool Function(String trackId) isLiked;
+  final bool Function(String stationId) isStationSaved;
   final ValueChanged<Track> onTrackTap;
-  final ValueChanged<String> onToggleLike;
+  final ValueChanged<Track> onToggleLike;
+  final ValueChanged<Track> onAddToPlaylist;
   final ValueChanged<Track> onViewLyrics;
   final ValueChanged<RadioStation> onStationTap;
+  final ValueChanged<RadioStation> onToggleSaveStation;
   final VoidCallback onResetFilters;
 
   @override
@@ -752,7 +778,7 @@ class _SearchResultsBody extends StatelessWidget {
             ),
             const SizedBox(height: MuseSpacing.md),
             for (int i = 0; i < results.tracks.length; i++) ...[
-              _buildTrackRow(results.tracks[i]),
+              _buildTrackRow(context, results.tracks[i]),
               if (i < results.tracks.length - 1)
                 const SizedBox(height: MuseSpacing.sm),
             ],
@@ -769,7 +795,9 @@ class _SearchResultsBody extends StatelessWidget {
             for (int i = 0; i < results.stations.length; i++) ...[
               _StationResultTile(
                 station: results.stations[i],
+                isSaved: isStationSaved(results.stations[i].id),
                 onTap: () => onStationTap(results.stations[i]),
+                onToggleSave: () => onToggleSaveStation(results.stations[i]),
               ),
               if (i < results.stations.length - 1)
                 const SizedBox(height: MuseSpacing.sm),
@@ -828,7 +856,7 @@ class _SearchResultsBody extends StatelessWidget {
     );
   }
 
-  Widget _buildTrackRow(Track track) {
+  Widget _buildTrackRow(BuildContext context, Track track) {
     final primary = track.primarySource;
     final extraSourceCount = track.sources.length - 1;
     final sourceLabel = primary == null
@@ -860,7 +888,8 @@ class _SearchResultsBody extends StatelessWidget {
           ? Icons.info_outline_rounded
           : Icons.music_note_rounded,
       onTap: () => onTrackTap(track),
-      onToggleLike: () => onToggleLike(track.id),
+      onToggleLike: () => onToggleLike(track),
+      onAddToPlaylist: () => onAddToPlaylist(track),
       onViewLyrics: () => onViewLyrics(track),
     );
   }
@@ -878,17 +907,7 @@ class _SearchResultsBody extends StatelessWidget {
       isCircular: true,
       sourceLabel: artist.providerType.displayName,
       sourceColor: artist.providerType.accentColor,
-      onTap: () {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(
-                '${artist.name} (${artist.providerType.displayName}) — artist detail views arrive in Phase 4.',
-              ),
-            ),
-          );
-      },
+      onTap: () => showArtistDetailSheet(context, artist),
     );
   }
 
@@ -907,26 +926,23 @@ class _SearchResultsBody extends StatelessWidget {
           : null,
       sourceLabel: album.providerType.displayName,
       sourceColor: album.providerType.accentColor,
-      onTap: () {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              content: Text(
-                '${album.title} by ${album.artistName} — album detail views arrive in Phase 4.',
-              ),
-            ),
-          );
-      },
+      onTap: () => showAlbumDetailSheet(context, album),
     );
   }
 }
 
 class _StationResultTile extends StatelessWidget {
-  const _StationResultTile({required this.station, required this.onTap});
+  const _StationResultTile({
+    required this.station,
+    required this.isSaved,
+    required this.onTap,
+    required this.onToggleSave,
+  });
 
   final RadioStation station;
+  final bool isSaved;
   final VoidCallback onTap;
+  final VoidCallback onToggleSave;
 
   @override
   Widget build(BuildContext context) {
@@ -985,6 +1001,17 @@ class _StationResultTile extends StatelessWidget {
               label: station.isPlayable ? 'Radio' : 'Offline',
               accentColor: station.isPlayable ? radioColor : MuseColors.error,
               compact: true,
+            ),
+            IconButton(
+              onPressed: onToggleSave,
+              icon: Icon(
+                isSaved
+                    ? Icons.bookmark_rounded
+                    : Icons.bookmark_border_rounded,
+                size: 19,
+                color: isSaved ? MuseColors.primary : MuseColors.textSecondary,
+              ),
+              tooltip: isSaved ? 'Saved station' : 'Save station',
             ),
           ],
         ),

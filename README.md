@@ -4,7 +4,7 @@ A personal music streaming and discovery application built with Flutter,
 inspired by modern music players but with its own identity and a focus
 on intelligent discovery and personalized listening.
 
-> **Status: Phase 5 — Audio Playback, Queue, Now Playing & Background Controls** ✅
+> **Status: Phase 6 — Library, Favorites, Playlists & SQLite Persistence** ✅
 
 ---
 
@@ -33,7 +33,7 @@ on intelligent discovery and personalized listening.
 | Networking        | `http` (cached, rate-limited JSON client) |
 | Local audio tags  | `file_picker` + `audio_metadata_reader` + `path` |
 | Settings storage  | `shared_preferences` (search history, config & local index) |
-| Local persistence | SQLite (planned — Phase 6)        |
+| Local persistence | `sqflite` (Android) + `sqflite_common_ffi` (Windows/desktop) + `path_provider` |
 | Cloud sync        | Supabase (optional, planned — Phase 9) |
 
 ## Project Architecture
@@ -50,7 +50,7 @@ lib/
 │   ├── constants/               # App-wide constants
 │   ├── errors/                  # Sealed AppFailure error hierarchy
 │   ├── network/                 # Cached HTTP client & MusicBrainz RateLimiter
-│   ├── storage/                 # SearchHistoryStore & LocalLibraryStore
+│   ├── storage/                 # MuseDatabase (SQLite), SearchHistoryStore & LocalLibraryStore
 │   ├── theme/                   # Design system
 │   │   ├── muse_colors.dart     # Color palette
 │   │   ├── muse_spacing.dart    # Spacing & sizing tokens
@@ -64,14 +64,17 @@ lib/
 │   │   └── presentation/        # Home screen & filter state
 │   ├── search/presentation/     # Unified search UI & debounced state
 │   ├── radio/presentation/      # Radio screen
-│   ├── library/presentation/    # Library screen & local file importer
+│   ├── library/
+│   │   ├── data/                # LibraryRepository (normalized SQLite queries)
+│   │   ├── domain/              # Playlist, history, saved album/artist/station models
+│   │   └── presentation/        # LibraryController, LibraryScreen & collection views
 │   ├── player/
 │   │   ├── data/                # AudioEngine + MuseAudioHandler (just_audio & audio_service)
 │   │   ├── domain/              # PlayableItem, PlayerState, MuseRepeatMode
 │   │   └── presentation/        # PlayerNotifier, NowPlayingScreen & Queue sheet
-│   ├── playlists/               # Playlist management (Phase 6)
-│   ├── artists/                 # Artist views (Phases 4, 6)
-│   ├── albums/                  # Album views (Phases 4, 6)
+│   ├── playlists/presentation/  # Playlist dialogs, add-to-playlist sheet & PlaylistDetailScreen
+│   ├── artists/presentation/    # Artist detail sheet & follow actions
+│   ├── albums/presentation/     # Album detail sheet & save actions
 │   ├── recommendations/         # Recommendation engine (Phase 8)
 │   └── settings/presentation/   # Settings screen & API key configuration
 ├── data/
@@ -80,7 +83,7 @@ lib/
 │   ├── providers/               # Radio Browser, MusicBrainz, Jamendo, YouTube, Local & Lyrics adapters
 │   └── services/                # App services
 └── shared/
-    ├── state/                   # App providers & Phase 2 mock player preview
+    ├── state/                   # App providers & config/local library notifiers
     └── widgets/                 # Reusable UI components
         ├── app_shell.dart       # 3-breakpoint responsive navigation shell
         ├── lyrics_sheet.dart    # Multi-provider lyrics viewer (synced/plain)
@@ -136,8 +139,8 @@ flutter test
 | 3     | Music data models, provider interfaces & unified search | ✅ Complete |
 | 4     | Provider integrations + multi-provider lyrics fallback | ✅ Complete |
 | 5     | Music player & playback state management | ✅ Complete |
-| 6     | Library, favorites, playlists & history | 🔲 Next |
-| 7     | Radio & discovery | 🔲 |
+| 6     | Library, favorites, playlists & history | ✅ Complete |
+| 7     | Radio & discovery | 🔲 Next |
 | 8     | Recommendation engine | 🔲 |
 | 9     | Optional Supabase synchronization | 🔲 |
 | 10    | Testing, optimization & final polish | 🔲 |

@@ -2,8 +2,10 @@ import 'package:go_router/go_router.dart';
 
 import '../core/constants/app_constants.dart';
 import '../features/home/presentation/home_screen.dart';
+import '../features/library/presentation/library_collections_screens.dart';
 import '../features/library/presentation/library_screen.dart';
 import '../features/player/presentation/now_playing_screen.dart';
+import '../features/playlists/presentation/playlist_detail_screen.dart';
 import '../features/radio/presentation/radio_screen.dart';
 import '../features/search/presentation/search_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
@@ -70,6 +72,40 @@ GoRouter createRouter() {
                 path: RoutePaths.library_,
                 name: RouteNames.library_,
                 builder: (context, state) => const LibraryScreen(),
+                routes: [
+                  GoRoute(
+                    path: 'liked',
+                    name: RouteNames.libraryLiked,
+                    builder: (context, state) => const LikedTracksScreen(),
+                  ),
+                  GoRoute(
+                    path: 'albums',
+                    name: RouteNames.libraryAlbums,
+                    builder: (context, state) => const SavedAlbumsScreen(),
+                  ),
+                  GoRoute(
+                    path: 'artists',
+                    name: RouteNames.libraryArtists,
+                    builder: (context, state) => const FollowedArtistsScreen(),
+                  ),
+                  GoRoute(
+                    path: 'history',
+                    name: RouteNames.libraryHistory,
+                    builder: (context, state) => const ListeningHistoryScreen(),
+                  ),
+                  GoRoute(
+                    path: 'stations',
+                    name: RouteNames.libraryStations,
+                    builder: (context, state) => const SavedStationsScreen(),
+                  ),
+                  GoRoute(
+                    path: 'playlist/:id',
+                    name: RouteNames.playlistDetail,
+                    builder: (context, state) => PlaylistDetailScreen(
+                      playlistId: state.pathParameters['id']!,
+                    ),
+                  ),
+                ],
               ),
             ],
           ),

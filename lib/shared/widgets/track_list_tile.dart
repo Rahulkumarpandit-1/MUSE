@@ -21,6 +21,7 @@ class MuseTrackTile extends StatefulWidget {
     required this.onTap,
     required this.onToggleLike,
     this.onViewLyrics,
+    this.onAddToPlaylist,
     this.duration,
     this.fallbackIcon = Icons.music_note_rounded,
     super.key,
@@ -38,6 +39,7 @@ class MuseTrackTile extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback onToggleLike;
   final VoidCallback? onViewLyrics;
+  final VoidCallback? onAddToPlaylist;
   final Duration? duration;
   final IconData fallbackIcon;
 
@@ -162,6 +164,16 @@ class _MuseTrackTileState extends State<MuseTrackTile> {
                   ),
                 ),
               ],
+              if (widget.onAddToPlaylist != null)
+                IconButton(
+                  onPressed: widget.onAddToPlaylist,
+                  icon: const Icon(
+                    Icons.playlist_add_rounded,
+                    size: 19,
+                    color: MuseColors.textSecondary,
+                  ),
+                  tooltip: 'Add to playlist',
+                ),
               if (widget.onViewLyrics != null)
                 IconButton(
                   onPressed: widget.onViewLyrics,

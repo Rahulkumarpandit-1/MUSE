@@ -35,6 +35,13 @@ enum MusicProviderType {
   final String id;
   final String displayName;
   final Color accentColor;
+
+  static MusicProviderType fromId(String id) {
+    return MusicProviderType.values.firstWhere(
+      (e) => e.id == id,
+      orElse: () => MusicProviderType.musicBrainz,
+    );
+  }
 }
 
 /// Describes how (and whether) an item can be played while respecting provider
@@ -59,6 +66,13 @@ enum PlaybackAvailability {
   bool get isPlayable =>
       this == PlaybackAvailability.directAudio ||
       this == PlaybackAvailability.embeddedPlayer;
+
+  static PlaybackAvailability fromName(String name) {
+    return PlaybackAvailability.values.firstWhere(
+      (e) => e.name == name,
+      orElse: () => PlaybackAvailability.metadataOnly,
+    );
+  }
 }
 
 /// Provider-specific source record linked to a canonical [Track].

@@ -312,10 +312,6 @@ void main() {
           _makeAudioItem('2', 'Velvet Brass'),
         ]);
 
-        // Advance position past 00:20 to highlight second lyric line.
-        engine.emitPosition(const Duration(seconds: 22));
-        await Future<void>.delayed(Duration.zero);
-
         await tester.pumpWidget(
           UncontrolledProviderScope(
             container: container,
@@ -325,6 +321,9 @@ void main() {
             ),
           ),
         );
+
+        // Advance position past 00:20 to highlight second lyric line.
+        engine.emitPosition(const Duration(seconds: 22));
         await tester.pumpAndSettle();
 
         expect(find.text('Midnight Horizon'), findsOneWidget);

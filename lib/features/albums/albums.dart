@@ -1,5 +1,4 @@
-/// Albums feature barrel.
-///
-/// Album detail views and saved-album collections will be implemented
-/// here in Phases 4 and 6.
+/// Albums feature barrel — album detail sheet and collection helpers.
 library;
+
+export 'presentation/album_detail_sheet.dart';

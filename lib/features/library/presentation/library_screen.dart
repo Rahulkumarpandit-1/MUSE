@@ -1,20 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../core/constants/app_constants.dart';
 import '../../../core/storage/local_library_store.dart';
 import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/lyrics_sheet.dart';
+import '../../../shared/widgets/muse_artwork.dart';
 import '../../../shared/widgets/track_list_tile.dart';
 import '../../player/domain/playback_models.dart';
 import '../../player/presentation/player_controller.dart';
+import '../../playlists/presentation/playlist_dialogs.dart';
+import '../domain/library_models.dart';
+import 'library_controller.dart';
 
-/// Library screen — personal music collection and local file importer.
-///
-/// Phase 4 connects **Local Music** to real audio file importing & directory
-/// scanning across Android and Windows. Liked Songs, Saved Albums, Followed
-/// Artists, Listening History, and Custom Playlists arrive in Phase 6.
+/// Library screen — personal music collection backed by SQLite across
+/// Liked Songs, Saved Albums, Followed Artists, Listening History, Saved Radio
+/// Stations, Custom Playlists, and Local Music.
 class LibraryScreen extends ConsumerWidget {
   const LibraryScreen({super.key});
 
@@ -65,13 +69,29 @@ class LibraryScreen extends ConsumerWidget {
         .playItem(PlayableItem.fromLocalRecord(record), queue: queue);
   }
 
+  Future<void> _createPlaylistAndOpen(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final created = await showCreatePlaylistDialog(context, ref);
+    if (created != null && context.mounted) {
+      context.push(RoutePaths.libraryPlaylist(created.id));
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final textTheme = Theme.of(context).textTheme;
     final localTracksAsync = ref.watch(localLibraryProvider);
     final localTracks = localTracksAsync.value ?? const <LocalTrackRecord>[];
+    final snapshot =
+        ref.watch(libraryControllerProvider).value ?? const LibrarySnapshot();
     final playerState = ref.watch(playerProvider);
     final playerNotifier = ref.read(playerProvider.notifier);
+
+    final likedCount = snapshot.likedTracks.isNotEmpty
+        ? snapshot.likedTracks.length
+        : playerState.likedIds.length;
 
     return Scaffold(
       backgroundColor: MuseColors.background,
@@ -84,6 +104,11 @@ class LibraryScreen extends ConsumerWidget {
             toolbarHeight: MuseSpacing.appBarHeight,
             title: Text('Your Library', style: textTheme.headlineMedium),
             actions: [
+              IconButton(
+                icon: const Icon(Icons.playlist_add_rounded),
+                tooltip: 'New playlist',
+                onPressed: () => _createPlaylistAndOpen(context, ref),
+              ),
               IconButton(
                 icon: const Icon(Icons.audio_file_outlined),
                 tooltip: 'Import local audio files',
@@ -100,31 +125,52 @@ class LibraryScreen extends ConsumerWidget {
                 _LibrarySection(
                   icon: Icons.favorite_rounded,
                   label: 'Liked Songs',
-                  count: playerState.likedIds.length,
+                  count: likedCount,
                   color: MuseColors.error,
-                  subtitle:
-                      'Session likes (SQLite persistence arrives in Phase 6)',
+                  subtitle: likedCount == 0
+                      ? 'Tap the heart on any track to save it'
+                      : '$likedCount saved track(s) · SQLite persisted',
+                  onTap: () => context.push(RoutePaths.libraryLiked),
                 ),
-                const _LibrarySection(
+                _LibrarySection(
                   icon: Icons.album_rounded,
                   label: 'Saved Albums',
-                  count: 0,
+                  count: snapshot.savedAlbums.length,
                   color: MuseColors.secondary,
-                  subtitle: 'Coming in Phase 6',
+                  subtitle: snapshot.savedAlbums.isEmpty
+                      ? 'Bookmark albums from Search'
+                      : '${snapshot.savedAlbums.length} album(s) saved',
+                  onTap: () => context.push(RoutePaths.libraryAlbums),
                 ),
-                const _LibrarySection(
+                _LibrarySection(
                   icon: Icons.person_rounded,
                   label: 'Followed Artists',
-                  count: 0,
+                  count: snapshot.followedArtists.length,
                   color: MuseColors.tertiary,
-                  subtitle: 'Coming in Phase 6',
+                  subtitle: snapshot.followedArtists.isEmpty
+                      ? 'Follow artists from Search or Home'
+                      : '${snapshot.followedArtists.length} artist(s) followed',
+                  onTap: () => context.push(RoutePaths.libraryArtists),
                 ),
-                const _LibrarySection(
+                _LibrarySection(
                   icon: Icons.history_rounded,
                   label: 'Listening History',
-                  count: 0,
+                  count: snapshot.history.length,
                   color: MuseColors.primary,
-                  subtitle: 'Coming in Phase 6',
+                  subtitle: snapshot.history.isEmpty
+                      ? 'Played tracks & stations appear here'
+                      : '${snapshot.history.length} recent play(s)',
+                  onTap: () => context.push(RoutePaths.libraryHistory),
+                ),
+                _LibrarySection(
+                  icon: Icons.radio_rounded,
+                  label: 'Saved Radio Stations',
+                  count: snapshot.savedStations.length,
+                  color: const Color(0xFF6B9AE8),
+                  subtitle: snapshot.savedStations.isEmpty
+                      ? 'Bookmark stations for 1-tap tuning'
+                      : '${snapshot.savedStations.length} station(s) saved',
+                  onTap: () => context.push(RoutePaths.libraryStations),
                 ),
                 _LibrarySection(
                   icon: Icons.folder_rounded,
@@ -134,6 +180,45 @@ class LibraryScreen extends ConsumerWidget {
                   subtitle: 'Imported audio files & folders',
                   onTap: () => _importFiles(context, ref),
                 ),
+                const SizedBox(height: MuseSpacing.xl),
+
+                // ── Playlists Section ─────────────────────────────
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: MuseSpacing.sm,
+                  runSpacing: MuseSpacing.xs,
+                  children: [
+                    Text(
+                      'Playlists (${snapshot.playlists.length})',
+                      style: textTheme.titleLarge,
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _createPlaylistAndOpen(context, ref),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('New Playlist'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: MuseSpacing.sm),
+                if (snapshot.playlists.isEmpty)
+                  _EmptyPlaylistsHint(
+                    onCreate: () => _createPlaylistAndOpen(context, ref),
+                  )
+                else
+                  for (final playlist in snapshot.playlists) ...[
+                    _PlaylistRowCard(
+                      playlist: playlist,
+                      onTap: () =>
+                          context.push(RoutePaths.libraryPlaylist(playlist.id)),
+                      onRename: () =>
+                          showEditPlaylistDialog(context, ref, playlist),
+                      onDelete: () => ref
+                          .read(libraryControllerProvider.notifier)
+                          .deletePlaylist(playlist.id),
+                    ),
+                    const SizedBox(height: MuseSpacing.sm),
+                  ],
                 const SizedBox(height: MuseSpacing.xl),
 
                 // ── Local Music Library Section ───────────
@@ -188,7 +273,9 @@ class LibraryScreen extends ConsumerWidget {
                           : null,
                       onTap: () => _playLocalTrack(ref, record, localTracks),
                       onToggleLike: () =>
-                          playerNotifier.toggleLike(record.toTrack().id),
+                          playerNotifier.toggleLikeTrack(record.toTrack()),
+                      onAddToPlaylist: () =>
+                          showAddToPlaylistSheet(context, record.toTrack()),
                       onViewLyrics: () => showMuseLyricsSheet(
                         context,
                         title: record.title,
@@ -202,25 +289,6 @@ class LibraryScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: MuseSpacing.sm),
                   ],
-                const SizedBox(height: MuseSpacing.xl),
-
-                // ── Playlists (Phase 6) ───────────────────
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text('Playlists', style: textTheme.titleLarge),
-                    TextButton.icon(
-                      onPressed: () {},
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: const Text('New (Phase 6)'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: MuseColors.textTertiary,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: MuseSpacing.md),
-                const _EmptyPlaylistsHint(),
                 const SizedBox(height: MuseSpacing.huge),
               ],
             ),
@@ -323,6 +391,71 @@ class _LibrarySectionState extends State<_LibrarySection> {
   }
 }
 
+class _PlaylistRowCard extends StatelessWidget {
+  const _PlaylistRowCard({
+    required this.playlist,
+    required this.onTap,
+    required this.onRename,
+    required this.onDelete,
+  });
+
+  final MusePlaylist playlist;
+  final VoidCallback onTap;
+  final VoidCallback onRename;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Material(
+      color: MuseColors.surfaceVariant,
+      shape: const RoundedRectangleBorder(
+        borderRadius: MuseSpacing.borderRadiusMd,
+        side: BorderSide(color: MuseColors.borderSubtle),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        onTap: onTap,
+        leading: MuseArtwork(
+          size: 46,
+          accentColor: MuseColors.primary,
+          imageUrl: playlist.coverArtworkUrl,
+          fallbackIcon: Icons.queue_music_rounded,
+          borderRadius: MuseSpacing.borderRadiusSm,
+        ),
+        title: Text(
+          playlist.name,
+          style: textTheme.titleSmall,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(
+          playlist.description.isNotEmpty
+              ? '${playlist.trackCount} track(s) · ${playlist.description}'
+              : '${playlist.trackCount} track(s)',
+          style: textTheme.bodySmall,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: PopupMenuButton<String>(
+          icon: const Icon(
+            Icons.more_vert_rounded,
+            color: MuseColors.textSecondary,
+          ),
+          onSelected: (value) {
+            if (value == 'rename') onRename();
+            if (value == 'delete') onDelete();
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'rename', child: Text('Edit details')),
+            PopupMenuItem(value: 'delete', child: Text('Delete playlist')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _EmptyLocalHint extends StatelessWidget {
   const _EmptyLocalHint({required this.onImport});
 
@@ -360,7 +493,9 @@ class _EmptyLocalHint extends StatelessWidget {
 }
 
 class _EmptyPlaylistsHint extends StatelessWidget {
-  const _EmptyPlaylistsHint();
+  const _EmptyPlaylistsHint({required this.onCreate});
+
+  final VoidCallback onCreate;
 
   @override
   Widget build(BuildContext context) {
@@ -387,9 +522,15 @@ class _EmptyPlaylistsHint extends StatelessWidget {
           ),
           const SizedBox(height: MuseSpacing.xs),
           Text(
-            'Custom playlist persistence with SQLite arrives in Phase 6.',
+            'Create custom playlists to organize Jamendo, Radio, YouTube, and local tracks.',
             style: Theme.of(context).textTheme.bodySmall,
             textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: MuseSpacing.md),
+          OutlinedButton.icon(
+            onPressed: onCreate,
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: const Text('Create Playlist'),
           ),
         ],
       ),

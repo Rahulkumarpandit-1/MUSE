@@ -205,6 +205,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 badgeColor: MuseColors.success,
               ),
               _SettingsRow(
+                icon: Icons.storage_rounded,
+                title: 'SQLite Personal Library & History',
+                subtitle:
+                    'Normalized local storage for likes, playlists, albums, artists & history',
+                badgeLabel: 'Active',
+                badgeColor: MuseColors.success,
+              ),
+              _SettingsRow(
                 icon: Icons.auto_awesome_outlined,
                 title: 'Local Recommendation Engine',
                 subtitle: 'Content-based scoring computed locally at zero cost',
@@ -228,7 +236,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 icon: Icons.info_outline_rounded,
                 title: '${AppStrings.appName} v${AppStrings.appVersion}',
                 subtitle:
-                    'Phase 5 — Audio playback, queue, Now Playing & synced lyrics',
+                    'Phase 6 — SQLite library, favorites, playlists & listening history',
                 badgeLabel: 'Active',
                 badgeColor: MuseColors.success,
               ),

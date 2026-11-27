@@ -7,6 +7,12 @@ abstract final class RouteNames {
   static const String search = 'search';
   static const String radio = 'radio';
   static const String library_ = 'library';
+  static const String libraryLiked = 'libraryLiked';
+  static const String libraryAlbums = 'libraryAlbums';
+  static const String libraryArtists = 'libraryArtists';
+  static const String libraryHistory = 'libraryHistory';
+  static const String libraryStations = 'libraryStations';
+  static const String playlistDetail = 'playlistDetail';
   static const String settings = 'settings';
   static const String nowPlaying = 'nowPlaying';
 }
@@ -17,6 +23,12 @@ abstract final class RoutePaths {
   static const String search = '/search';
   static const String radio = '/radio';
   static const String library_ = '/library';
+  static const String libraryLiked = '/library/liked';
+  static const String libraryAlbums = '/library/albums';
+  static const String libraryArtists = '/library/artists';
+  static const String libraryHistory = '/library/history';
+  static const String libraryStations = '/library/stations';
+  static String libraryPlaylist(String id) => '/library/playlist/$id';
   static const String settings = '/settings';
   static const String nowPlaying = '/now-playing';
 }
@@ -24,6 +36,6 @@ abstract final class RoutePaths {
 /// App-wide string constants.
 abstract final class AppStrings {
   static const String appName = 'MUSE';
-  static const String appVersion = '0.5.0';
+  static const String appVersion = '0.6.0';
   static const String appTagline = 'Discover Music Across Sources';
 }

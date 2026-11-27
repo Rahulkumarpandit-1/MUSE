@@ -12,6 +12,9 @@ import '../../../data/models/lyrics.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/muse_artwork.dart';
 import '../../../shared/widgets/source_badge.dart';
+import '../../library/domain/library_models.dart';
+import '../../library/presentation/library_controller.dart';
+import '../../playlists/presentation/playlist_dialogs.dart';
 import '../domain/playback_models.dart';
 import 'player_controller.dart';
 import 'queue_sheet.dart';
@@ -74,6 +77,11 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     }
 
     final isLiked = state.isLiked(item.id);
+    final radioStation = item.toRadioStation();
+    final snapshot =
+        ref.watch(libraryControllerProvider).value ?? const LibrarySnapshot();
+    final isStationSaved =
+        radioStation != null && snapshot.isStationSaved(radioStation.id);
     final canSeek =
         !item.isLiveStream &&
         state.duration > Duration.zero &&
@@ -258,8 +266,35 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                             ],
                           ),
                         ),
+                        if (radioStation != null)
+                          IconButton(
+                            onPressed: () => ref
+                                .read(libraryControllerProvider.notifier)
+                                .toggleSaveStation(radioStation),
+                            icon: Icon(
+                              isStationSaved
+                                  ? Icons.bookmark_rounded
+                                  : Icons.bookmark_border_rounded,
+                              color: isStationSaved
+                                  ? MuseColors.primary
+                                  : MuseColors.textSecondary,
+                            ),
+                            tooltip: isStationSaved
+                                ? 'Saved station'
+                                : 'Save station',
+                          )
+                        else
+                          IconButton(
+                            onPressed: () =>
+                                showAddToPlaylistSheet(context, item.toTrack()),
+                            icon: const Icon(
+                              Icons.playlist_add_rounded,
+                              color: MuseColors.textSecondary,
+                            ),
+                            tooltip: 'Add to playlist',
+                          ),
                         IconButton(
-                          onPressed: () => notifier.toggleLike(item.id),
+                          onPressed: () => notifier.toggleLikeItem(item),
                           icon: Icon(
                             isLiked
                                 ? Icons.favorite_rounded

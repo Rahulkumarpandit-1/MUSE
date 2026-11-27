@@ -58,6 +58,9 @@ class PlayableItem {
     this.externalUrl,
     this.licenseName,
     this.attributionText,
+    this.genres = const [],
+    this.language,
+    this.country,
     this.supportsBackgroundPlayback = false,
     this.isLiveStream = false,
   });
@@ -78,6 +81,9 @@ class PlayableItem {
   final String? externalUrl;
   final String? licenseName;
   final String? attributionText;
+  final List<String> genres;
+  final String? language;
+  final String? country;
 
   /// Explicitly false for YouTube embedded and metadata-only items.
   final bool supportsBackgroundPlayback;
@@ -127,6 +133,9 @@ class PlayableItem {
       externalUrl: source?.externalUrl,
       licenseName: source?.licenseName,
       attributionText: source?.attributionText,
+      genres: track.genres,
+      language: track.language,
+      country: track.country,
       supportsBackgroundPlayback: source?.supportsBackgroundPlayback ?? false,
     );
   }
@@ -150,6 +159,9 @@ class PlayableItem {
       fallbackIcon: Icons.radio_rounded,
       streamUrl: station.streamUrl,
       externalUrl: station.homepageUrl,
+      genres: station.tags,
+      language: station.language,
+      country: station.country,
       supportsBackgroundPlayback: station.isPlayable,
       isLiveStream: true,
     );
@@ -187,9 +199,66 @@ class PlayableItem {
       accentColor: mock.coverColor,
       fallbackIcon: mock.coverIcon,
       localFilePath: mock.localFilePath,
+      genres: [mock.genre],
+      language: mock.language,
       supportsBackgroundPlayback:
           availability == PlaybackAvailability.directAudio,
       isLiveStream: mock.source == MockSource.radioBrowser,
+    );
+  }
+
+  /// Converts this playable descriptor into a canonical [Track] so it can be
+  /// persisted in SQLite (`tracks`, `track_sources`, `liked_tracks`,
+  /// `playlist_tracks`, and `listening_history`).
+  Track toTrack() {
+    final providerTrackId = switch (providerType) {
+      MusicProviderType.local => localFilePath ?? id,
+      MusicProviderType.youtube => youtubeVideoId ?? id,
+      MusicProviderType.radioBrowser => id.replaceFirst(RegExp(r'^rb_'), ''),
+      _ => id,
+    };
+
+    return Track(
+      id: id,
+      title: title,
+      artistName: artist,
+      albumTitle: album,
+      duration: duration,
+      genres: genres,
+      language: language,
+      country: country,
+      artworkUrl: artworkUrl,
+      sources: [
+        TrackSource(
+          providerType: providerType,
+          providerTrackId: providerTrackId,
+          availability: availability,
+          streamUrl: streamUrl,
+          externalUrl: externalUrl,
+          licenseName: licenseName,
+          attributionText: attributionText,
+          supportsBackgroundPlayback: supportsBackgroundPlayback,
+        ),
+      ],
+    );
+  }
+
+  /// Converts a live radio item into a [RadioStation] if applicable.
+  RadioStation? toRadioStation() {
+    if (!isLiveStream && providerType != MusicProviderType.radioBrowser) {
+      return null;
+    }
+    return RadioStation(
+      id: id,
+      stationUuid: id.replaceFirst(RegExp(r'^rb_'), ''),
+      name: title,
+      streamUrl: streamUrl ?? '',
+      country: country,
+      language: language,
+      tags: genres,
+      homepageUrl: externalUrl,
+      artworkUrl: artworkUrl,
+      isPlayable: isPlayable,
     );
   }
 

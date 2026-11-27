@@ -3,6 +3,9 @@ import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../data/models/track.dart';
+import '../../library/domain/library_models.dart';
+import '../../library/presentation/library_controller.dart';
 import '../data/audio_engine.dart';
 import '../domain/playback_models.dart';
 
@@ -20,6 +23,8 @@ final audioEngineProvider = Provider<AudioEngine>((ref) {
 class PlayerNotifier extends Notifier<PlayerState> {
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   final Random _random = Random();
+  final Set<String> _inMemoryLikes = {};
+  int? _activeHistoryId;
   bool _handlingCompletion = false;
   bool _disposed = false;
 
@@ -29,6 +34,19 @@ class PlayerNotifier extends Notifier<PlayerState> {
   PlayerState build() {
     _disposed = false;
     _cancelSubscriptions();
+
+    ref.listen<AsyncValue<LibrarySnapshot>>(libraryControllerProvider, (
+      _,
+      next,
+    ) {
+      if (_disposed) return;
+      final snapshot = next.value;
+      if (snapshot != null) {
+        state = state.copyWith(
+          likedIds: {...snapshot.likedTrackIds, ..._inMemoryLikes},
+        );
+      }
+    });
 
     final engine = ref.watch(audioEngineProvider);
     engine.onSkipNext = skipToNext;
@@ -94,7 +112,10 @@ class PlayerNotifier extends Notifier<PlayerState> {
       _cancelSubscriptions();
     });
 
-    return const PlayerState();
+    final initialLiked =
+        ref.read(libraryControllerProvider).value?.likedTrackIds ??
+        const <String>{};
+    return PlayerState(likedIds: {...initialLiked, ..._inMemoryLikes});
   }
 
   void _cancelSubscriptions() {
@@ -168,6 +189,12 @@ class PlayerNotifier extends Notifier<PlayerState> {
     final item = state.currentItem;
     if (item == null) return;
 
+    final wasSkippedEarly =
+        !item.isLiveStream &&
+        state.duration > Duration.zero &&
+        state.position.inMilliseconds < (state.duration.inMilliseconds * 0.85);
+    _finalizeActiveHistory(completed: false, skipped: wasSkippedEarly);
+
     if (item.isYouTube) {
       try {
         await _engine.stop();
@@ -178,6 +205,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
         status: PlaybackStatus.playing,
         clearError: true,
       );
+      _startHistoryForItem(item);
       return;
     }
 
@@ -206,6 +234,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
       await _engine.loadAndPlay(item);
       if (_disposed) return;
       state = state.copyWith(status: PlaybackStatus.playing);
+      _startHistoryForItem(item);
     } catch (_) {
       if (_disposed) return;
       state = state.copyWith(
@@ -398,12 +427,84 @@ class PlayerNotifier extends Notifier<PlayerState> {
     state = state.copyWith(repeatMode: state.repeatMode.next);
   }
 
-  void toggleLike(String id) {
+  void _applyOptimisticLike(String id) {
     final updated = Set<String>.from(state.likedIds);
     if (!updated.add(id)) {
       updated.remove(id);
     }
     state = state.copyWith(likedIds: updated);
+  }
+
+  /// Toggles like for [id], persisting to SQLite when the matching item is in
+  /// the queue. Prefer [toggleLikeTrack] when a full [Track] is available.
+  Future<void> toggleLike(String id) async {
+    PlayableItem? matched;
+    if (state.currentItem?.id == id) {
+      matched = state.currentItem;
+    } else {
+      for (final item in state.queue) {
+        if (item.id == id) {
+          matched = item;
+          break;
+        }
+      }
+    }
+
+    if (matched != null) {
+      await toggleLikeTrack(matched.toTrack());
+      return;
+    }
+
+    if (!_inMemoryLikes.add(id)) {
+      _inMemoryLikes.remove(id);
+    }
+    _applyOptimisticLike(id);
+  }
+
+  Future<void> toggleLikeItem(PlayableItem item) {
+    return toggleLikeTrack(item.toTrack());
+  }
+
+  Future<void> toggleLikeTrack(Track track) async {
+    _inMemoryLikes.remove(track.id);
+    _applyOptimisticLike(track.id);
+    try {
+      await ref.read(libraryControllerProvider.notifier).toggleLikeTrack(track);
+    } catch (_) {}
+  }
+
+  void _startHistoryForItem(PlayableItem item) {
+    if (_disposed) return;
+    final notifier = ref.read(libraryControllerProvider.notifier);
+    final track = item.toTrack();
+    unawaited(
+      notifier.recordPlayStart(track, sourceProvider: item.providerType).then((
+        historyId,
+      ) {
+        if (!_disposed && state.currentItem?.id == item.id) {
+          _activeHistoryId = historyId;
+        }
+      }),
+    );
+  }
+
+  void _finalizeActiveHistory({
+    required bool completed,
+    required bool skipped,
+  }) {
+    final historyId = _activeHistoryId;
+    _activeHistoryId = null;
+    if (historyId == null || _disposed) return;
+    final listenedMs = state.position.inMilliseconds;
+    final notifier = ref.read(libraryControllerProvider.notifier);
+    unawaited(
+      notifier.updatePlayOutcome(
+        historyId: historyId,
+        durationListenedMs: listenedMs,
+        completed: completed,
+        skipped: skipped,
+      ),
+    );
   }
 
   void clearError() {
@@ -414,9 +515,13 @@ class PlayerNotifier extends Notifier<PlayerState> {
     if (_handlingCompletion) return;
     _handlingCompletion = true;
     try {
+      _finalizeActiveHistory(completed: true, skipped: false);
       if (state.repeatMode == MuseRepeatMode.one) {
         await seek(Duration.zero);
         await _engine.play();
+        if (state.currentItem != null) {
+          _startHistoryForItem(state.currentItem!);
+        }
         return;
       }
 
