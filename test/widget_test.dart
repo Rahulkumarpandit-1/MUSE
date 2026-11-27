@@ -1,0 +1,155 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:muse/app/app.dart';
+import 'package:muse/core/theme/theme.dart';
+import 'package:muse/shared/widgets/player_bar.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  setUpAll(() {
+    // Prevent GoogleFonts from making live HTTP calls during headless tests.
+    GoogleFonts.config.allowRuntimeFetching = false;
+  });
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+  });
+
+  void setViewport(WidgetTester tester, Size size) {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+  }
+
+  testWidgets('MuseApp applies custom dark design system', (tester) async {
+    setViewport(tester, const Size(400, 800));
+
+    await tester.pumpWidget(const MuseApp());
+    await tester.pumpAndSettle();
+
+    final materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
+    expect(materialApp.theme?.scaffoldBackgroundColor, MuseColors.background);
+    expect(materialApp.theme?.colorScheme.primary, MuseColors.primary);
+    expect(materialApp.theme?.brightness, Brightness.dark);
+  });
+
+  testWidgets(
+    'Mobile layout renders bottom navigation, shows mini-player on play, and switches tabs',
+    (tester) async {
+      setViewport(tester, const Size(400, 800));
+
+      await tester.pumpWidget(const MuseApp());
+      await tester.pumpAndSettle();
+
+      // Home tab renders without desktop sidebar; mini-player is hidden until playing.
+      expect(find.text('MUSE'), findsNothing);
+      expect(find.text('Recently Played'), findsOneWidget);
+
+      // Tap a playable Quick Pick to start playback and reveal mobile mini-player.
+      await tester.tap(find.text('Late Night Focus').first);
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(
+          of: find.byType(MusePlayerBar),
+          matching: find.text('Midnight Horizon'),
+        ),
+        findsOneWidget,
+      );
+
+      // Switch to Search.
+      await tester.tap(find.text('Search'));
+      await tester.pumpAndSettle();
+      expect(find.text('Browse by Category'), findsOneWidget);
+
+      // Switch to Radio.
+      await tester.tap(find.text('Radio'));
+      await tester.pumpAndSettle();
+      expect(find.text('Discover Radio'), findsOneWidget);
+
+      // Switch to Library.
+      await tester.tap(find.text('Library'));
+      await tester.pumpAndSettle();
+      expect(find.text('Your Library'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Medium layout (600-839 px) renders collapsed rail & player bar',
+    (tester) async {
+      setViewport(tester, const Size(720, 760));
+
+      await tester.pumpWidget(const MuseApp());
+      await tester.pumpAndSettle();
+
+      // Collapsed rail hides text brand label and shows icon tooltips instead.
+      expect(find.text('MUSE'), findsNothing);
+      expect(find.byTooltip('Home'), findsOneWidget);
+      expect(find.byTooltip('Search'), findsOneWidget);
+      expect(find.byTooltip('Radio'), findsOneWidget);
+      expect(find.byTooltip('Library'), findsOneWidget);
+      expect(find.byTooltip('Settings'), findsNWidgets(2));
+
+      await tester.tap(find.byTooltip('Settings').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Music Providers (Phase 4 Live)'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Desktop layout renders expanded sidebar, player bar & Home UI', (
+    tester,
+  ) async {
+    setViewport(tester, const Size(1280, 800));
+
+    await tester.pumpWidget(const MuseApp());
+    await tester.pumpAndSettle();
+
+    // Desktop sidebar and idle player bar render cleanly.
+    expect(find.text('MUSE'), findsOneWidget);
+    expect(find.text('Nothing playing'), findsOneWidget);
+    expect(find.text('Recently Played'), findsOneWidget);
+    expect(find.text('Personalized Mixes'), findsNWidgets(2));
+
+    // Selecting a Home filter chip updates the visible mock tracks.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Jazz'));
+    await tester.pumpAndSettle();
+
+    // Scroll down to Recommended Tracks inside Home's CustomScrollView.
+    await tester.scrollUntilVisible(
+      find.text('Velvet Brass'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Velvet Brass'), findsOneWidget);
+    expect(find.text('Solar Drift'), findsNothing);
+
+    // Selecting another track updates the persistent bottom player bar.
+    await tester.tap(find.text('Velvet Brass').first);
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(MusePlayerBar),
+        matching: find.text('Velvet Brass'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(MusePlayerBar),
+        matching: find.text('Clara Vance Quartet'),
+      ),
+      findsOneWidget,
+    );
+
+    // Navigate to Settings via sidebar.
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Music Providers (Phase 4 Live)'), findsOneWidget);
+
+    // Navigate to Library via sidebar.
+    await tester.tap(find.text('Library'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your Library'), findsOneWidget);
+  });
+}

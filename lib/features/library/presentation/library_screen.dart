@@ -1,0 +1,398 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/storage/local_library_store.dart';
+import '../../../core/theme/muse_colors.dart';
+import '../../../core/theme/muse_spacing.dart';
+import '../../../shared/state/app_providers.dart';
+import '../../../shared/widgets/lyrics_sheet.dart';
+import '../../../shared/widgets/track_list_tile.dart';
+import '../../player/domain/playback_models.dart';
+import '../../player/presentation/player_controller.dart';
+
+/// Library screen — personal music collection and local file importer.
+///
+/// Phase 4 connects **Local Music** to real audio file importing & directory
+/// scanning across Android and Windows. Liked Songs, Saved Albums, Followed
+/// Artists, Listening History, and Custom Playlists arrive in Phase 6.
+class LibraryScreen extends ConsumerWidget {
+  const LibraryScreen({super.key});
+
+  Future<void> _importFiles(BuildContext context, WidgetRef ref) async {
+    final added = await ref
+        .read(localLibraryProvider.notifier)
+        .importAudioFiles();
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            added > 0
+                ? 'Imported $added local track(s).'
+                : 'No new local audio files imported.',
+          ),
+        ),
+      );
+  }
+
+  Future<void> _scanFolder(BuildContext context, WidgetRef ref) async {
+    final result = await ref.read(localLibraryProvider.notifier).scanFolder();
+    if (!context.mounted || result == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            result == -1
+                ? 'Direct folder path unavailable via Android picker; use "Import Files" to select tracks.'
+                : result > 0
+                ? 'Scanned folder and added $result track(s).'
+                : 'No new supported audio files found in folder.',
+          ),
+        ),
+      );
+  }
+
+  void _playLocalTrack(
+    WidgetRef ref,
+    LocalTrackRecord record,
+    List<LocalTrackRecord> allRecords,
+  ) {
+    final queue = allRecords.map(PlayableItem.fromLocalRecord).toList();
+    ref
+        .read(playerProvider.notifier)
+        .playItem(PlayableItem.fromLocalRecord(record), queue: queue);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final textTheme = Theme.of(context).textTheme;
+    final localTracksAsync = ref.watch(localLibraryProvider);
+    final localTracks = localTracksAsync.value ?? const <LocalTrackRecord>[];
+    final playerState = ref.watch(playerProvider);
+    final playerNotifier = ref.read(playerProvider.notifier);
+
+    return Scaffold(
+      backgroundColor: MuseColors.background,
+      body: CustomScrollView(
+        slivers: [
+          SliverAppBar(
+            floating: true,
+            snap: true,
+            backgroundColor: MuseColors.background,
+            toolbarHeight: MuseSpacing.appBarHeight,
+            title: Text('Your Library', style: textTheme.headlineMedium),
+            actions: [
+              IconButton(
+                icon: const Icon(Icons.audio_file_outlined),
+                tooltip: 'Import local audio files',
+                onPressed: () => _importFiles(context, ref),
+              ),
+              const SizedBox(width: MuseSpacing.sm),
+            ],
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: MuseSpacing.lg),
+            sliver: SliverList.list(
+              children: [
+                const SizedBox(height: MuseSpacing.sm),
+                _LibrarySection(
+                  icon: Icons.favorite_rounded,
+                  label: 'Liked Songs',
+                  count: playerState.likedIds.length,
+                  color: MuseColors.error,
+                  subtitle:
+                      'Session likes (SQLite persistence arrives in Phase 6)',
+                ),
+                const _LibrarySection(
+                  icon: Icons.album_rounded,
+                  label: 'Saved Albums',
+                  count: 0,
+                  color: MuseColors.secondary,
+                  subtitle: 'Coming in Phase 6',
+                ),
+                const _LibrarySection(
+                  icon: Icons.person_rounded,
+                  label: 'Followed Artists',
+                  count: 0,
+                  color: MuseColors.tertiary,
+                  subtitle: 'Coming in Phase 6',
+                ),
+                const _LibrarySection(
+                  icon: Icons.history_rounded,
+                  label: 'Listening History',
+                  count: 0,
+                  color: MuseColors.primary,
+                  subtitle: 'Coming in Phase 6',
+                ),
+                _LibrarySection(
+                  icon: Icons.folder_rounded,
+                  label: 'Local Music',
+                  count: localTracks.length,
+                  color: MuseColors.secondaryDark,
+                  subtitle: 'Imported audio files & folders',
+                  onTap: () => _importFiles(context, ref),
+                ),
+                const SizedBox(height: MuseSpacing.xl),
+
+                // ── Local Music Library Section ───────────
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: MuseSpacing.sm,
+                  runSpacing: MuseSpacing.xs,
+                  children: [
+                    Text(
+                      'Local Music (${localTracks.length})',
+                      style: textTheme.titleLarge,
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _importFiles(context, ref),
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('Import Files'),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _scanFolder(context, ref),
+                      icon: const Icon(
+                        Icons.create_new_folder_outlined,
+                        size: 18,
+                      ),
+                      label: const Text('Scan Folder'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: MuseSpacing.sm),
+                if (localTracks.isEmpty)
+                  _EmptyLocalHint(onImport: () => _importFiles(context, ref))
+                else
+                  for (final record in localTracks) ...[
+                    MuseTrackTile(
+                      title: record.title,
+                      subtitle: [
+                        record.artist,
+                        if (record.album != null) record.album!,
+                        if (record.bitrateKbps != null)
+                          '${record.bitrateKbps} kbps',
+                      ].join(' · '),
+                      accentColor: MuseColors.primary,
+                      sourceLabel: 'Local',
+                      sourceColor: MuseColors.primary,
+                      isPlayable: true,
+                      isActive:
+                          playerState.currentItem?.id == record.toTrack().id,
+                      isPlaying: playerState.isPlaying,
+                      isLiked: playerState.isLiked(record.toTrack().id),
+                      duration: record.durationMs != null
+                          ? Duration(milliseconds: record.durationMs!)
+                          : null,
+                      onTap: () => _playLocalTrack(ref, record, localTracks),
+                      onToggleLike: () =>
+                          playerNotifier.toggleLike(record.toTrack().id),
+                      onViewLyrics: () => showMuseLyricsSheet(
+                        context,
+                        title: record.title,
+                        artist: record.artist,
+                        album: record.album,
+                        duration: record.durationMs != null
+                            ? Duration(milliseconds: record.durationMs!)
+                            : null,
+                        localFilePath: record.filePath,
+                      ),
+                    ),
+                    const SizedBox(height: MuseSpacing.sm),
+                  ],
+                const SizedBox(height: MuseSpacing.xl),
+
+                // ── Playlists (Phase 6) ───────────────────
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text('Playlists', style: textTheme.titleLarge),
+                    TextButton.icon(
+                      onPressed: () {},
+                      icon: const Icon(Icons.add_rounded, size: 18),
+                      label: const Text('New (Phase 6)'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: MuseColors.textTertiary,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: MuseSpacing.md),
+                const _EmptyPlaylistsHint(),
+                const SizedBox(height: MuseSpacing.huge),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LibrarySection extends StatefulWidget {
+  const _LibrarySection({
+    required this.icon,
+    required this.label,
+    required this.count,
+    required this.color,
+    this.subtitle,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final int count;
+  final Color color;
+  final String? subtitle;
+  final VoidCallback? onTap;
+
+  @override
+  State<_LibrarySection> createState() => _LibrarySectionState();
+}
+
+class _LibrarySectionState extends State<_LibrarySection> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          margin: const EdgeInsets.only(bottom: MuseSpacing.sm),
+          padding: const EdgeInsets.all(MuseSpacing.lg),
+          decoration: BoxDecoration(
+            color: _hovered
+                ? MuseColors.surfaceHighlight
+                : MuseColors.surfaceVariant,
+            borderRadius: MuseSpacing.borderRadiusMd,
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: widget.color.withValues(alpha: 0.15),
+                  borderRadius: MuseSpacing.borderRadiusSm,
+                ),
+                child: Icon(widget.icon, color: widget.color, size: 22),
+              ),
+              const SizedBox(width: MuseSpacing.lg),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.label,
+                      style: Theme.of(context).textTheme.titleSmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    if (widget.subtitle != null)
+                      Text(
+                        widget.subtitle!,
+                        style: Theme.of(context).textTheme.bodySmall,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                  ],
+                ),
+              ),
+              Text(
+                '${widget.count}',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(width: MuseSpacing.sm),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: MuseColors.textTertiary,
+                size: 20,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyLocalHint extends StatelessWidget {
+  const _EmptyLocalHint({required this.onImport});
+
+  final VoidCallback onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(MuseSpacing.lg),
+      decoration: BoxDecoration(
+        color: MuseColors.surfaceVariant,
+        borderRadius: MuseSpacing.borderRadiusMd,
+        border: Border.all(color: MuseColors.borderSubtle),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.library_music_outlined,
+            color: MuseColors.primary,
+            size: 28,
+          ),
+          const SizedBox(width: MuseSpacing.md),
+          Expanded(
+            child: Text(
+              'Import MP3, FLAC, M4A, OGG, WAV, or Opus files from your device to search and view embedded tags & lyrics.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+          const SizedBox(width: MuseSpacing.md),
+          OutlinedButton(onPressed: onImport, child: const Text('Import')),
+        ],
+      ),
+    );
+  }
+}
+
+class _EmptyPlaylistsHint extends StatelessWidget {
+  const _EmptyPlaylistsHint();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(MuseSpacing.xxl),
+      decoration: BoxDecoration(
+        color: MuseColors.surfaceVariant,
+        borderRadius: MuseSpacing.borderRadiusLg,
+        border: Border.all(color: MuseColors.borderSubtle, width: 1),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.queue_music_rounded,
+            color: MuseColors.textTertiary,
+            size: 48,
+          ),
+          const SizedBox(height: MuseSpacing.md),
+          Text(
+            'No playlists yet',
+            style: Theme.of(
+              context,
+            ).textTheme.titleSmall?.copyWith(color: MuseColors.textSecondary),
+          ),
+          const SizedBox(height: MuseSpacing.xs),
+          Text(
+            'Custom playlist persistence with SQLite arrives in Phase 6.',
+            style: Theme.of(context).textTheme.bodySmall,
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+}

@@ -1,0 +1,51 @@
+name: muse
+description: "MUSE — Personal Music Streaming & Discovery"
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State management
+  flutter_riverpod: ^3.5.0
+
+  # Navigation
+  go_router: ^18.1.4
+
+  # Typography (free Google Fonts)
+  google_fonts: ^8.2.1
+
+  # Image loading & caching
+  cached_network_image: ^4.0.3
+
+  # Loading shimmer effect
+  shimmer: ^4.0.0
+  shared_preferences: ^2.5.6
+  http: ^1.6.0
+  file_picker: ^13.4.1
+  audio_metadata_reader: ^1.8.1
+  path: ^1.9.1
+  just_audio: ^0.10.6
+  just_audio_media_kit: ^2.1.0
+  media_kit_libs_windows_audio: ^1.0.9
+  audio_service: ^0.18.19
+  youtube_player_iframe: ^6.0.2
+  url_launcher: ^6.3.3
+  audio_session: ^0.2.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+
+  # Asset directories — uncomment as assets are added.
+  # assets:
+  #   - assets/images/
+  #   - assets/icons/

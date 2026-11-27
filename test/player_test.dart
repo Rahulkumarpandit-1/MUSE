@@ -1,0 +1,373 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:muse/core/theme/theme.dart';
+import 'package:muse/data/models/lyrics.dart';
+import 'package:muse/data/models/music_source.dart';
+import 'package:muse/data/providers/lyrics_provider.dart';
+import 'package:muse/features/player/data/audio_engine.dart';
+import 'package:muse/features/player/domain/playback_models.dart';
+import 'package:muse/features/player/presentation/now_playing_screen.dart';
+import 'package:muse/features/player/presentation/player_controller.dart';
+import 'package:muse/features/player/presentation/queue_sheet.dart';
+import 'package:muse/shared/state/app_providers.dart';
+
+class _RecordingAudioEngine implements AudioEngine {
+  final List<String> calls = [];
+  Duration? lastSeek;
+  double? lastVolume;
+  PlayableItem? lastLoadedItem;
+
+  final _posController = StreamController<Duration>.broadcast();
+  final _bufController = StreamController<Duration>.broadcast();
+  final _durController = StreamController<Duration?>.broadcast();
+  final _playingController = StreamController<bool>.broadcast();
+  final _procController = StreamController<EngineProcessingState>.broadcast();
+  final _errorController = StreamController<String>.broadcast();
+
+  @override
+  Future<void> Function()? onSkipNext;
+
+  @override
+  Future<void> Function()? onSkipPrevious;
+
+  @override
+  Stream<Duration> get positionStream => _posController.stream;
+
+  @override
+  Stream<Duration> get bufferedPositionStream => _bufController.stream;
+
+  @override
+  Stream<Duration?> get durationStream => _durController.stream;
+
+  @override
+  Stream<bool> get playingStream => _playingController.stream;
+
+  @override
+  Stream<EngineProcessingState> get processingStateStream =>
+      _procController.stream;
+
+  @override
+  Stream<String> get errorStream => _errorController.stream;
+
+  void emitPosition(Duration pos) => _posController.add(pos);
+
+  void emitCompleted() => _procController.add(EngineProcessingState.completed);
+
+  @override
+  Future<void> loadAndPlay(PlayableItem item) async {
+    calls.add('load:${item.id}');
+    lastLoadedItem = item;
+    _durController.add(item.duration);
+    _playingController.add(true);
+    _procController.add(EngineProcessingState.ready);
+  }
+
+  @override
+  Future<void> play() async {
+    calls.add('play');
+    _playingController.add(true);
+  }
+
+  @override
+  Future<void> pause() async {
+    calls.add('pause');
+    _playingController.add(false);
+  }
+
+  @override
+  Future<void> stop() async {
+    calls.add('stop');
+    _playingController.add(false);
+    _procController.add(EngineProcessingState.idle);
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    calls.add('seek:${position.inSeconds}');
+    lastSeek = position;
+    _posController.add(position);
+  }
+
+  @override
+  Future<void> setVolume(double volume) async {
+    calls.add('volume:${volume.toStringAsFixed(2)}');
+    lastVolume = volume;
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _posController.close();
+    await _bufController.close();
+    await _durController.close();
+    await _playingController.close();
+    await _procController.close();
+    await _errorController.close();
+  }
+}
+
+class _StaticSyncedLyricsProvider implements LyricsProvider {
+  const _StaticSyncedLyricsProvider();
+
+  @override
+  String get providerName => 'LRCLIB';
+
+  @override
+  LyricsSourceType get sourceType => LyricsSourceType.lrclib;
+
+  @override
+  Future<LyricsResult?> fetchLyrics(LyricsQuery query) async {
+    const raw = '[00:05.00] First chorus line\n[00:20.00] Second chorus line';
+    return LyricsResult(
+      trackTitle: query.title,
+      artistName: query.artist,
+      source: sourceType,
+      syncedLyrics: raw,
+      syncedLines: LyricsResult.parseLrc(raw),
+    );
+  }
+}
+
+PlayableItem _makeAudioItem(String id, String title, {bool live = false}) {
+  return PlayableItem(
+    id: id,
+    title: title,
+    artist: 'Artist $id',
+    providerType: live
+        ? MusicProviderType.radioBrowser
+        : MusicProviderType.jamendo,
+    availability: PlaybackAvailability.directAudio,
+    accentColor: MuseColors.primary,
+    duration: live ? null : const Duration(minutes: 3),
+    streamUrl: 'https://example.com/$id.mp3',
+    supportsBackgroundPlayback: true,
+    isLiveStream: live,
+  );
+}
+
+void main() {
+  setUpAll(() {
+    GoogleFonts.config.allowRuntimeFetching = false;
+  });
+
+  group('PlayerNotifier state & queue management', () {
+    test(
+      'plays direct audio, seeks, sets volume, and prevents live seek',
+      () async {
+        final engine = _RecordingAudioEngine();
+        final container = ProviderContainer(
+          overrides: [audioEngineProvider.overrideWithValue(engine)],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(playerProvider.notifier);
+        final song = _makeAudioItem('trk1', 'Morning Sun');
+        final radio = _makeAudioItem('rad1', 'FIP Radio', live: true);
+
+        await notifier.playItem(song);
+        var state = container.read(playerProvider);
+        expect(state.currentItem?.id, 'trk1');
+        expect(state.isPlaying, isTrue);
+        expect(state.activeBackend, ActivePlayerBackend.directAudio);
+        expect(engine.calls, contains('load:trk1'));
+
+        await notifier.seek(const Duration(seconds: 42));
+        expect(engine.lastSeek, const Duration(seconds: 42));
+
+        await notifier.setVolume(0.45);
+        expect(engine.lastVolume, 0.45);
+        expect(container.read(playerProvider).volume, 0.45);
+
+        // Live streams ignore seek calls cleanly.
+        await notifier.playItem(radio);
+        engine.lastSeek = null;
+        await notifier.seek(const Duration(seconds: 10));
+        expect(engine.lastSeek, isNull);
+      },
+    );
+
+    test(
+      'routes YouTube via youtubeEmbedded with background disabled & rejects metadataOnly',
+      () async {
+        final engine = _RecordingAudioEngine();
+        final container = ProviderContainer(
+          overrides: [audioEngineProvider.overrideWithValue(engine)],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(playerProvider.notifier);
+
+        const youtubeItem = PlayableItem(
+          id: 'yt1',
+          title: 'Sahara Echoes',
+          artist: 'Tarik Benali',
+          providerType: MusicProviderType.youtube,
+          availability: PlaybackAvailability.embeddedPlayer,
+          accentColor: Colors.red,
+          youtubeVideoId: 'vid_123',
+          supportsBackgroundPlayback: false,
+        );
+
+        await notifier.playItem(youtubeItem);
+        var state = container.read(playerProvider);
+        expect(state.activeBackend, ActivePlayerBackend.youtubeEmbedded);
+        expect(state.currentItem?.supportsBackgroundPlayback, isFalse);
+        expect(engine.calls, contains('stop'));
+
+        const metadataOnly = PlayableItem(
+          id: 'mb1',
+          title: 'Archival Piece',
+          artist: 'Nora Lind',
+          providerType: MusicProviderType.musicBrainz,
+          availability: PlaybackAvailability.metadataOnly,
+          accentColor: Colors.purple,
+        );
+
+        await notifier.playItem(metadataOnly);
+        state = container.read(playerProvider);
+        expect(state.currentItem?.id, 'yt1');
+        expect(state.errorMessage, contains('metadata only'));
+      },
+    );
+
+    test(
+      'handles queue navigation, reordering, repeat modes, and completion',
+      () async {
+        final engine = _RecordingAudioEngine();
+        final container = ProviderContainer(
+          overrides: [audioEngineProvider.overrideWithValue(engine)],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(playerProvider.notifier);
+        final q = [
+          _makeAudioItem('1', 'One'),
+          _makeAudioItem('2', 'Two'),
+          _makeAudioItem('3', 'Three'),
+        ];
+
+        await notifier.playQueue(q, startIndex: 0);
+        expect(container.read(playerProvider).currentIndex, 0);
+
+        // Reordering current track moves currentIndex along with it.
+        notifier.reorderQueue(0, 2);
+        expect(container.read(playerProvider).queue.map((e) => e.id).toList(), [
+          '2',
+          '3',
+          '1',
+        ]);
+        expect(container.read(playerProvider).currentIndex, 2);
+
+        // Repeat all wraps to index 0 on next.
+        notifier.cycleRepeatMode(); // MuseRepeatMode.all
+        expect(container.read(playerProvider).repeatMode, MuseRepeatMode.all);
+        await notifier.skipToNext();
+        expect(container.read(playerProvider).currentIndex, 0);
+        expect(container.read(playerProvider).currentItem?.id, '2');
+
+        // Repeat one loops same track on completion.
+        notifier.cycleRepeatMode(); // MuseRepeatMode.one
+        expect(container.read(playerProvider).repeatMode, MuseRepeatMode.one);
+        engine.emitPosition(const Duration(seconds: 90));
+        await Future<void>.delayed(Duration.zero);
+        engine.emitCompleted();
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        expect(container.read(playerProvider).currentItem?.id, '2');
+        expect(engine.lastSeek, Duration.zero);
+
+        // Previous track when > 3s restarts current track instead of skipping back.
+        engine.emitPosition(const Duration(seconds: 15));
+        await Future<void>.delayed(Duration.zero);
+        await notifier.skipToPrevious();
+        expect(container.read(playerProvider).currentItem?.id, '2');
+        expect(engine.lastSeek, Duration.zero);
+      },
+    );
+  });
+
+  group('NowPlayingScreen & Queue sheet widgets', () {
+    testWidgets(
+      'NowPlayingScreen renders track, synced lyrics highlight, and queue sheet',
+      (tester) async {
+        tester.view.physicalSize = const Size(960, 820);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final engine = _RecordingAudioEngine();
+        final container = ProviderContainer(
+          overrides: [
+            audioEngineProvider.overrideWithValue(engine),
+            lyricsProvidersProvider.overrideWithValue(const [
+              _StaticSyncedLyricsProvider(),
+            ]),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container.read(playerProvider.notifier).playQueue([
+          _makeAudioItem('1', 'Midnight Horizon'),
+          _makeAudioItem('2', 'Velvet Brass'),
+        ]);
+
+        // Advance position past 00:20 to highlight second lyric line.
+        engine.emitPosition(const Duration(seconds: 22));
+        await Future<void>.delayed(Duration.zero);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: MuseTheme.dark,
+              home: const NowPlayingScreen(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Midnight Horizon'), findsOneWidget);
+        expect(find.text('Synced · LRCLIB'), findsOneWidget);
+        expect(find.text('Second chorus line'), findsOneWidget);
+
+        // Second line should use active primaryLight color.
+        final secondLineWidget = tester.widget<Text>(
+          find.text('Second chorus line'),
+        );
+        expect(secondLineWidget.style?.color, MuseColors.primaryLight);
+
+        // Open Queue sheet from NowPlayingScreen top bar.
+        await tester.tap(find.byTooltip('Queue'));
+        await tester.pumpAndSettle();
+        expect(find.text('Playback Queue'), findsOneWidget);
+        expect(find.text('Velvet Brass'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Queue sheet opens cleanly from showMuseQueueSheet when empty',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: MuseTheme.dark,
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: ElevatedButton(
+                    onPressed: () => showMuseQueueSheet(context),
+                    child: const Text('Open Queue'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open Queue'));
+        await tester.pumpAndSettle();
+        expect(find.text('Your queue is empty'), findsOneWidget);
+      },
+    );
+  });
+}

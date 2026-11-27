@@ -1,0 +1,11 @@
+/// Shared widgets barrel.
+library;
+
+export 'app_shell.dart';
+export 'lyrics_sheet.dart';
+export 'media_card.dart';
+export 'muse_artwork.dart';
+export 'player_bar.dart';
+export 'section_header.dart';
+export 'source_badge.dart';
+export 'track_list_tile.dart';

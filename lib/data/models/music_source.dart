@@ -1,0 +1,153 @@
+import 'package:flutter/material.dart';
+
+import '../../core/theme/muse_colors.dart';
+
+/// Supported music and metadata providers in MUSE.
+enum MusicProviderType {
+  jamendo(
+    id: 'jamendo',
+    displayName: 'Jamendo',
+    accentColor: MuseColors.secondary,
+  ),
+  radioBrowser(
+    id: 'radio_browser',
+    displayName: 'Radio Browser',
+    accentColor: Color(0xFF6B9AE8),
+  ),
+  local(id: 'local', displayName: 'Local', accentColor: MuseColors.primary),
+  youtube(
+    id: 'youtube',
+    displayName: 'YouTube',
+    accentColor: Color(0xFFE86B6B),
+  ),
+  musicBrainz(
+    id: 'musicbrainz',
+    displayName: 'MusicBrainz',
+    accentColor: MuseColors.tertiary,
+  );
+
+  const MusicProviderType({
+    required this.id,
+    required this.displayName,
+    required this.accentColor,
+  });
+
+  final String id;
+  final String displayName;
+  final Color accentColor;
+}
+
+/// Describes how (and whether) an item can be played while respecting provider
+/// policies and copyright constraints.
+enum PlaybackAvailability {
+  /// Direct audio stream or local file playable via `just_audio`.
+  directAudio(label: 'Playable'),
+
+  /// Official embedded player only (e.g. YouTube IFrame Player).
+  embeddedPlayer(label: 'YouTube Player'),
+
+  /// Rich metadata only (e.g. MusicBrainz release) — no playback stream.
+  metadataOnly(label: 'Metadata Only'),
+
+  /// Stream temporarily offline or format unsupported.
+  unavailable(label: 'Unavailable');
+
+  const PlaybackAvailability({required this.label});
+
+  final String label;
+
+  bool get isPlayable =>
+      this == PlaybackAvailability.directAudio ||
+      this == PlaybackAvailability.embeddedPlayer;
+}
+
+/// Provider-specific source record linked to a canonical [Track].
+///
+/// Mirrors the normalized `track_sources` table so a single song can hold
+/// metadata from MusicBrainz alongside playable sources without duplicating
+/// records.
+@immutable
+class TrackSource {
+  const TrackSource({
+    required this.providerType,
+    required this.providerTrackId,
+    required this.availability,
+    this.streamUrl,
+    this.externalUrl,
+    this.licenseName,
+    this.attributionText,
+    this.bitrateKbps,
+    this.supportsBackgroundPlayback = false,
+  });
+
+  final MusicProviderType providerType;
+  final String providerTrackId;
+  final PlaybackAvailability availability;
+  final String? streamUrl;
+  final String? externalUrl;
+  final String? licenseName;
+  final String? attributionText;
+  final int? bitrateKbps;
+
+  /// Explicitly indicates whether Android/desktop background audio is allowed
+  /// and supported for this source (always false for embedded players and
+  /// metadata-only records).
+  final bool supportsBackgroundPlayback;
+
+  bool get isPlayable => availability.isPlayable;
+
+  String get sourceKey => '${providerType.id}:$providerTrackId';
+
+  TrackSource copyWith({
+    MusicProviderType? providerType,
+    String? providerTrackId,
+    PlaybackAvailability? availability,
+    String? streamUrl,
+    String? externalUrl,
+    String? licenseName,
+    String? attributionText,
+    int? bitrateKbps,
+    bool? supportsBackgroundPlayback,
+  }) {
+    return TrackSource(
+      providerType: providerType ?? this.providerType,
+      providerTrackId: providerTrackId ?? this.providerTrackId,
+      availability: availability ?? this.availability,
+      streamUrl: streamUrl ?? this.streamUrl,
+      externalUrl: externalUrl ?? this.externalUrl,
+      licenseName: licenseName ?? this.licenseName,
+      attributionText: attributionText ?? this.attributionText,
+      bitrateKbps: bitrateKbps ?? this.bitrateKbps,
+      supportsBackgroundPlayback:
+          supportsBackgroundPlayback ?? this.supportsBackgroundPlayback,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TrackSource &&
+          runtimeType == other.runtimeType &&
+          providerType == other.providerType &&
+          providerTrackId == other.providerTrackId &&
+          availability == other.availability &&
+          streamUrl == other.streamUrl &&
+          externalUrl == other.externalUrl &&
+          licenseName == other.licenseName &&
+          attributionText == other.attributionText &&
+          bitrateKbps == other.bitrateKbps &&
+          supportsBackgroundPlayback == other.supportsBackgroundPlayback;
+
+  @override
+  int get hashCode => Object.hash(
+    providerType,
+    providerTrackId,
+    availability,
+    streamUrl,
+    externalUrl,
+    licenseName,
+    attributionText,
+    bitrateKbps,
+    supportsBackgroundPlayback,
+  );
+}

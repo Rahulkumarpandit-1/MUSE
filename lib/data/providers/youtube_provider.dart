@@ -1,0 +1,209 @@
+import '../../core/errors/app_failure.dart';
+import '../../core/network/muse_http_client.dart';
+import '../models/music_source.dart';
+import '../models/search_models.dart';
+import '../models/track.dart';
+import 'music_provider.dart';
+
+/// Official YouTube Data API v3 search adapter.
+///
+/// Respects YouTube Terms of Service: searches only via authorized API key and
+/// emits [PlaybackAvailability.embeddedPlayer] (`supportsBackgroundPlayback: false`)
+/// so playback occurs strictly via the official embedded player — never
+/// extracting or downloading audio URLs.
+class YouTubeProvider implements SearchableMusicProvider {
+  YouTubeProvider({required this.httpClient, required this.apiKey});
+
+  static const String _host = 'www.googleapis.com';
+  static const Duration _cacheTtl = Duration(minutes: 15);
+
+  final MuseHttpClient httpClient;
+  final String apiKey;
+
+  bool get isConfigured => apiKey.trim().isNotEmpty;
+
+  @override
+  MusicProviderType get providerType => MusicProviderType.youtube;
+
+  @override
+  String get displayName => 'YouTube';
+
+  @override
+  bool get isLiveIntegration => true;
+
+  @override
+  Future<ProviderSearchOutcome> search(SearchQuery query) async {
+    final wantsTracks =
+        query.entityType == SearchEntityType.all ||
+        query.entityType == SearchEntityType.tracks;
+
+    if (!isConfigured || !wantsTracks || query.isEmpty) {
+      return ProviderSearchOutcome(providerType: providerType);
+    }
+
+    final stopwatch = Stopwatch()..start();
+    final limit = query.limitPerProvider.clamp(1, 15).toString();
+
+    final searchUri = Uri.https(_host, '/youtube/v3/search', {
+      'part': 'snippet',
+      'type': 'video',
+      'videoCategoryId': '10',
+      'videoEmbeddable': 'true',
+      'maxResults': limit,
+      'q': query.text.trim(),
+      'key': apiKey.trim(),
+    });
+
+    final json = await httpClient.getJsonMap(
+      searchUri,
+      providerName: displayName,
+      cacheTtl: _cacheTtl,
+    );
+
+    if (json['error'] is Map<String, dynamic>) {
+      final err = json['error'] as Map<String, dynamic>;
+      throw ProviderFailure(
+        providerName: displayName,
+        message:
+            (err['message'] as String?) ??
+            'YouTube Data API returned an error.',
+      );
+    }
+
+    final items = json['items'];
+    if (items is! List) {
+      return ProviderSearchOutcome(providerType: providerType);
+    }
+
+    final tracks = <Track>[];
+    final videoIds = <String>[];
+
+    for (final item in items) {
+      if (item is! Map<String, dynamic>) continue;
+      final idObj = item['id'];
+      final snippet = item['snippet'];
+      if (idObj is! Map<String, dynamic> || snippet is! Map<String, dynamic>) {
+        continue;
+      }
+
+      final videoId = (idObj['videoId'] as String?)?.trim() ?? '';
+      final title = _decodeHtmlEntities(
+        (snippet['title'] as String?)?.trim() ?? '',
+      );
+      if (videoId.isEmpty || title.isEmpty) continue;
+
+      final channelTitle = _decodeHtmlEntities(
+        (snippet['channelTitle'] as String?)?.trim() ?? 'YouTube Creator',
+      );
+      final artworkUrl = _extractThumbnailUrl(snippet['thumbnails']);
+      final publishedAt = (snippet['publishedAt'] as String?)?.trim();
+
+      videoIds.add(videoId);
+      tracks.add(
+        Track(
+          id: 'yt_vid_$videoId',
+          title: title,
+          artistName: channelTitle,
+          artworkUrl: artworkUrl,
+          releaseYear: publishedAt != null && publishedAt.length >= 4
+              ? int.tryParse(publishedAt.substring(0, 4))
+              : null,
+          sources: [
+            TrackSource(
+              providerType: providerType,
+              providerTrackId: videoId,
+              availability: PlaybackAvailability.embeddedPlayer,
+              externalUrl: 'https://www.youtube.com/watch?v=$videoId',
+              attributionText: 'Official YouTube IFrame Player',
+              supportsBackgroundPlayback: false,
+            ),
+          ],
+        ),
+      );
+    }
+
+    // Best-effort lookup of video durations via `videos.list` (1 quota unit).
+    if (videoIds.isNotEmpty) {
+      final durations = await _fetchDurations(videoIds);
+      for (int i = 0; i < tracks.length; i++) {
+        final vid = tracks[i].sources.first.providerTrackId;
+        final dur = durations[vid];
+        if (dur != null) {
+          tracks[i] = tracks[i].copyWith(duration: dur);
+        }
+      }
+    }
+
+    stopwatch.stop();
+    return ProviderSearchOutcome(
+      providerType: providerType,
+      tracks: tracks,
+      latency: stopwatch.elapsed,
+    );
+  }
+
+  Future<Map<String, Duration>> _fetchDurations(List<String> videoIds) async {
+    try {
+      final uri = Uri.https(_host, '/youtube/v3/videos', {
+        'part': 'contentDetails',
+        'id': videoIds.join(','),
+        'key': apiKey.trim(),
+      });
+      final json = await httpClient.getJsonMap(
+        uri,
+        providerName: displayName,
+        cacheTtl: _cacheTtl,
+      );
+      final items = json['items'];
+      if (items is! List) return const {};
+
+      final map = <String, Duration>{};
+      for (final item in items) {
+        if (item is! Map<String, dynamic>) continue;
+        final id = item['id'] as String?;
+        final details = item['contentDetails'];
+        if (id == null || details is! Map<String, dynamic>) continue;
+        final iso = details['duration'] as String?;
+        final parsed = parseIso8601Duration(iso);
+        if (parsed != null) map[id] = parsed;
+      }
+      return map;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// Parses YouTube ISO-8601 durations like `PT4M12S` or `PT1H2M5S`.
+  static Duration? parseIso8601Duration(String? iso) {
+    if (iso == null || iso.isEmpty) return null;
+    final match = RegExp(
+      r'^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$',
+    ).firstMatch(iso);
+    if (match == null) return null;
+    final hours = int.tryParse(match.group(1) ?? '0') ?? 0;
+    final minutes = int.tryParse(match.group(2) ?? '0') ?? 0;
+    final seconds = int.tryParse(match.group(3) ?? '0') ?? 0;
+    return Duration(hours: hours, minutes: minutes, seconds: seconds);
+  }
+
+  String? _extractThumbnailUrl(Object? thumbnails) {
+    if (thumbnails is! Map<String, dynamic>) return null;
+    for (final key in const ['high', 'medium', 'default']) {
+      final entry = thumbnails[key];
+      if (entry is Map<String, dynamic>) {
+        final url = (entry['url'] as String?)?.trim();
+        if (url != null && url.isNotEmpty) return url;
+      }
+    }
+    return null;
+  }
+
+  String _decodeHtmlEntities(String input) {
+    return input
+        .replaceAll('&amp;', '&')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>');
+  }
+}
