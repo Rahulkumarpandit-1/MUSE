@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show Color;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -18,6 +19,7 @@ import '../../downloads/presentation/download_controller.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_controller.dart';
 import '../../recommendations/presentation/recommendations_controller.dart';
+import '../../settings/presentation/settings_controller.dart';
 import '../data/audio_engine.dart';
 import '../domain/playback_models.dart';
 
@@ -181,7 +183,7 @@ final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
       } catch (_) {}
     }
 
-    if (selected.length < 10) {
+    if (selected.isEmpty) {
       try {
         final itunes = ITunesProvider(httpClient: http);
         final queryText = rawArtist.isNotEmpty
@@ -208,6 +210,7 @@ final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
 /// Central playback and queue state controller for MUSE.
 class PlayerNotifier extends Notifier<PlayerState> {
   static const String _diskResolvedCacheKey = 'muse_yt_resolved_cache_v1';
+  static const String _lastSessionKey = 'muse_last_session_v1';
 
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   final Random _random = Random();
@@ -217,6 +220,8 @@ class PlayerNotifier extends Notifier<PlayerState> {
   final Set<String> _enrichedArtworkIds = {};
   bool _diskCacheLoaded = false;
   int? _activeHistoryId;
+  int _userQueuedCount = 0;
+  int _lastNotifSyncedSec = -1;
   bool _handlingCompletion = false;
   bool _fetchingInfiniteQueue = false;
   bool _disposed = false;
@@ -337,13 +342,29 @@ class PlayerNotifier extends Notifier<PlayerState> {
     engine.onSkipPrevious = () async {
       if (!_disposed) await skipToPrevious();
     };
+    engine.onPlayRequested = () async {
+      if (!_disposed && !state.isPlaying) await togglePlayPause();
+    };
+    engine.onPauseRequested = () async {
+      if (!_disposed && state.isPlaying) await togglePlayPause();
+    };
+    engine.onSeekRequested = (position) async {
+      if (!_disposed) await seek(position);
+    };
 
     ref.onDispose(() {
       _disposed = true;
       engine.onSkipNext = null;
       engine.onSkipPrevious = null;
+      engine.onPlayRequested = null;
+      engine.onPauseRequested = null;
+      engine.onSeekRequested = null;
       _cancelSubscriptions();
     });
+
+    if (kIsWeb || !Platform.environment.containsKey('FLUTTER_TEST')) {
+      Future.microtask(_restoreLastSession);
+    }
 
     return PlayerState(likedIds: initialLikes);
   }
@@ -361,6 +382,9 @@ class PlayerNotifier extends Notifier<PlayerState> {
     final rawQueue = queue != null && queue.isNotEmpty
         ? queue.where((e) => e.isPlayable).toList()
         : _upsertIntoQueue(effectiveItem);
+    if (queue != null && queue.isNotEmpty) {
+      _userQueuedCount = 0;
+    }
     final safeQueue = [
       for (final e in rawQueue)
         e.id == item.id ? effectiveItem : _substituteDownloadedIfPresent(e),
@@ -377,7 +401,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
       if (cached != null) {
         effectiveItem = _mergeItemMetadata(cached, effectiveItem);
       } else {
-        // Surface immediate loading state cleanly while upgrading.
+        // Surface immediate loading state cleanly while resolving full song.
         state = state.copyWith(
           status: PlaybackStatus.loading,
           clearError: true,
@@ -389,9 +413,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
         if (upgraded != null) {
           effectiveItem = upgraded;
           _rememberResolved(item, upgraded);
-        } else if (!effectiveItem.hasDirectAudioUri &&
-            (ref.read(museConfigProvider).value?.hasYoutubeKey ?? false) &&
-            !Platform.environment.containsKey('FLUTTER_TEST')) {
+        } else if (!Platform.environment.containsKey('FLUTTER_TEST')) {
           state = state.copyWith(
             status: PlaybackStatus.error,
             errorMessage:
@@ -484,6 +506,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
       return;
     }
 
+    _userQueuedCount = 0;
     final safeIndex = startIndex.clamp(0, playable.length - 1);
     final selected = playable[safeIndex];
     state = state.copyWith(
@@ -547,13 +570,15 @@ class PlayerNotifier extends Notifier<PlayerState> {
           queue: updatedQueue,
           duration: upgraded.duration ?? state.duration,
         );
-      } else if (!item.hasDirectAudioUri &&
-          (ref.read(museConfigProvider).value?.hasYoutubeKey ?? false) &&
-          !Platform.environment.containsKey('FLUTTER_TEST')) {
+      } else if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+        // Never fall back to playing a 30-second preview clip.
+        if (state.currentIndex + 1 < state.queue.length) {
+          await skipToIndex(state.currentIndex + 1);
+          return;
+        }
         state = state.copyWith(
           status: PlaybackStatus.error,
-          errorMessage:
-              'Full song stream unavailable for "${item.title}". Skipping…',
+          errorMessage: 'Full song stream unavailable for "${item.title}".',
         );
         return;
       }
@@ -564,12 +589,22 @@ class PlayerNotifier extends Notifier<PlayerState> {
         await _engine.stop();
       } catch (_) {}
       if (_disposed) return;
+      _lastNotifSyncedSec = -1;
       state = state.copyWith(
         activeBackend: ActivePlayerBackend.youtubeEmbedded,
         status: PlaybackStatus.playing,
         clearError: true,
       );
+      unawaited(
+        _engine.syncExternalPlayback(
+          item,
+          isPlaying: true,
+          position: Duration.zero,
+          duration: item.duration,
+        ),
+      );
       _startHistoryForItem(item);
+      unawaited(_persistLastSession());
       unawaited(_enrichActiveArtwork(item));
       unawaited(_prefetchUpcomingPreviewTrack());
       unawaited(_maybePrefetchInfiniteQueue());
@@ -602,6 +637,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
       if (_disposed) return;
       state = state.copyWith(status: PlaybackStatus.playing);
       _startHistoryForItem(item);
+      unawaited(_persistLastSession());
       unawaited(_prefetchUpcomingPreviewTrack());
       unawaited(_maybePrefetchInfiniteQueue());
     } catch (_) {
@@ -841,13 +877,35 @@ class PlayerNotifier extends Notifier<PlayerState> {
         state.activeBackend != ActivePlayerBackend.youtubeEmbedded) {
       return;
     }
+    final nextStatus = status ?? state.status;
+    final nextPos = position ?? state.position;
+    final nextDur = (duration != null && duration > Duration.zero)
+        ? duration
+        : state.duration;
+    final statusChanged = nextStatus != state.status;
+    final sec = nextPos.inSeconds;
+
     state = state.copyWith(
-      status: status ?? state.status,
-      position: position ?? state.position,
-      duration: (duration != null && duration > Duration.zero)
-          ? duration
-          : state.duration,
+      status: nextStatus,
+      position: nextPos,
+      duration: nextDur,
     );
+
+    final item = state.currentItem;
+    if (item != null && (statusChanged || sec != _lastNotifSyncedSec)) {
+      _lastNotifSyncedSec = sec;
+      unawaited(
+        _engine.syncExternalPlayback(
+          item,
+          isPlaying: nextStatus == PlaybackStatus.playing,
+          position: nextPos,
+          duration: nextDur,
+          buffering:
+              nextStatus == PlaybackStatus.loading ||
+              nextStatus == PlaybackStatus.buffering,
+        ),
+      );
+    }
   }
 
   /// Called by the embedded song player when the active track finishes.
@@ -864,10 +922,17 @@ class PlayerNotifier extends Notifier<PlayerState> {
     if (item == null) return;
 
     if (state.activeBackend == ActivePlayerBackend.youtubeEmbedded) {
-      state = state.copyWith(
-        status: state.isPlaying
-            ? PlaybackStatus.paused
-            : PlaybackStatus.playing,
+      final nextStatus = state.isPlaying
+          ? PlaybackStatus.paused
+          : PlaybackStatus.playing;
+      state = state.copyWith(status: nextStatus);
+      unawaited(
+        _engine.syncExternalPlayback(
+          item,
+          isPlaying: nextStatus == PlaybackStatus.playing,
+          position: state.position,
+          duration: state.duration,
+        ),
       );
       return;
     }
@@ -907,6 +972,15 @@ class PlayerNotifier extends Notifier<PlayerState> {
 
     if (state.activeBackend == ActivePlayerBackend.directAudio) {
       await _engine.seek(target);
+    } else if (state.activeBackend == ActivePlayerBackend.youtubeEmbedded) {
+      unawaited(
+        _engine.syncExternalPlayback(
+          item,
+          isPlaying: state.isPlaying,
+          position: target,
+          duration: state.duration,
+        ),
+      );
     }
   }
 
@@ -967,6 +1041,13 @@ class PlayerNotifier extends Notifier<PlayerState> {
 
   Future<void> skipToIndex(int index) async {
     if (index < 0 || index >= state.queue.length) return;
+    if (index > state.currentIndex && state.currentIndex >= 0) {
+      final delta = index - state.currentIndex;
+      _userQueuedCount = (_userQueuedCount - delta).clamp(
+        0,
+        state.queue.length,
+      );
+    }
     final target = state.queue[index];
     state = state.copyWith(
       currentIndex: index,
@@ -978,31 +1059,88 @@ class PlayerNotifier extends Notifier<PlayerState> {
     await _startCurrentItem();
   }
 
+  /// Plays [index] from the queue, promoting it to the top of the queue by
+  /// removing any tracks listed above it.
+  Future<void> playFromQueue(int index) async {
+    if (index < 0 || index >= state.queue.length) return;
+    if (index == 0) {
+      await skipToIndex(0);
+      return;
+    }
+    final trimmed = state.queue.sublist(index);
+    final consumedPriority = (index - state.currentIndex).clamp(
+      0,
+      _userQueuedCount,
+    );
+    _userQueuedCount = (_userQueuedCount - consumedPriority).clamp(
+      0,
+      trimmed.length - 1,
+    );
+    final target = trimmed.first;
+    state = state.copyWith(
+      queue: trimmed,
+      currentIndex: 0,
+      position: Duration.zero,
+      bufferedPosition: Duration.zero,
+      duration: target.duration ?? Duration.zero,
+      clearError: true,
+    );
+    await _startCurrentItem();
+  }
+
+  /// Inserts [item] at the top of the upcoming queue (or immediately after any
+  /// previously queued tracks) without removing any existing songs.
   void addToQueue(PlayableItem item) {
     if (!item.isPlayable) return;
-    final updated = _upsertIntoQueue(item);
-    state = state.copyWith(queue: updated);
-    if (state.currentIndex == -1 && updated.isNotEmpty) {
-      skipToIndex(0);
+    if (state.queue.isEmpty || state.currentIndex < 0) {
+      _userQueuedCount = 0;
+      unawaited(playItem(item));
+      return;
     }
+
+    final updated = List<PlayableItem>.from(state.queue);
+    final activeIdx = state.currentIndex.clamp(0, updated.length - 1);
+    final existingUpcomingIdx = updated.indexWhere(
+      (e) => e.id == item.id,
+      activeIdx + 1,
+    );
+
+    if (existingUpcomingIdx > activeIdx) {
+      updated.removeAt(existingUpcomingIdx);
+    }
+
+    final maxUpcoming = updated.length;
+    final insertIdx = (activeIdx + 1 + _userQueuedCount).clamp(
+      activeIdx + 1,
+      maxUpcoming,
+    );
+    updated.insert(insertIdx, item);
+    _userQueuedCount += 1;
+    state = state.copyWith(queue: updated);
+    unawaited(_persistLastSession());
   }
 
   /// Inserts [item] directly after the currently playing track so it plays next.
   void playNext(PlayableItem item) {
     if (!item.isPlayable) return;
     if (state.queue.isEmpty || state.currentIndex < 0) {
+      _userQueuedCount = 0;
       unawaited(playItem(item));
       return;
     }
-    final cleaned = [
-      for (final q in state.queue)
-        if (q.id != item.id) q,
-    ];
-    final currentId = state.currentItem?.id;
-    var activeIdx = cleaned.indexWhere((e) => e.id == currentId);
-    if (activeIdx < 0) activeIdx = 0;
-    cleaned.insert(activeIdx + 1, item);
-    state = state.copyWith(queue: cleaned, currentIndex: activeIdx);
+    final activeIdx = state.currentIndex.clamp(0, state.queue.length - 1);
+    final updated = List<PlayableItem>.from(state.queue);
+    final existingUpcomingIdx = updated.indexWhere(
+      (q) => q.id == item.id,
+      activeIdx + 1,
+    );
+    if (existingUpcomingIdx > activeIdx) {
+      updated.removeAt(existingUpcomingIdx);
+    }
+    updated.insert(activeIdx + 1, item);
+    _userQueuedCount += 1;
+    state = state.copyWith(queue: updated, currentIndex: activeIdx);
+    unawaited(_persistLastSession());
   }
 
   /// Shuffles all tracks after the currently playing song without interrupting
@@ -1264,6 +1402,15 @@ class PlayerNotifier extends Notifier<PlayerState> {
     _handlingCompletion = true;
     try {
       _finalizeActiveHistory(completed: true, skipped: false);
+
+      if (ref.read(settingsPreferencesProvider).sleepTimerEndOfTrack) {
+        ref
+            .read(settingsPreferencesProvider.notifier)
+            .consumeEndOfTrackSleepTimer();
+        state = state.copyWith(status: PlaybackStatus.paused);
+        return;
+      }
+
       if (state.repeatMode == MuseRepeatMode.one) {
         await seek(Duration.zero);
         if (state.activeBackend == ActivePlayerBackend.directAudio) {
@@ -1294,6 +1441,113 @@ class PlayerNotifier extends Notifier<PlayerState> {
     } finally {
       _handlingCompletion = false;
     }
+  }
+
+  Future<void> _persistLastSession() async {
+    if (_disposed || Platform.environment.containsKey('FLUTTER_TEST')) return;
+    final current = state.currentItem;
+    if (current == null || current.isLiveStream) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final slice = state.queue.take(30).map(_serializeItem).toList();
+      final payload = jsonEncode({
+        'index': state.currentIndex.clamp(0, slice.length - 1),
+        'queue': slice,
+      });
+      await prefs.setString(_lastSessionKey, payload);
+    } catch (_) {}
+  }
+
+  Future<void> _restoreLastSession() async {
+    if (_disposed ||
+        state.queue.isNotEmpty ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return;
+    }
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_lastSessionKey);
+      if (_disposed || state.queue.isNotEmpty || raw == null || raw.isEmpty) {
+        return;
+      }
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final rawList = (map['queue'] as List?) ?? const [];
+      final restored = <PlayableItem>[];
+      for (final entry in rawList) {
+        if (entry is Map<String, dynamic>) {
+          final parsed = _deserializeItem(entry);
+          if (parsed != null && parsed.isPlayable) restored.add(parsed);
+        }
+      }
+      if (restored.isEmpty || _disposed || state.queue.isNotEmpty) return;
+      final savedIndex = ((map['index'] as int?) ?? 0).clamp(
+        0,
+        restored.length - 1,
+      );
+      final current = restored[savedIndex];
+      state = state.copyWith(
+        queue: restored,
+        currentIndex: savedIndex,
+        status: PlaybackStatus.paused,
+        position: Duration.zero,
+        duration: current.duration ?? Duration.zero,
+        activeBackend: ActivePlayerBackend.none,
+      );
+    } catch (_) {}
+  }
+
+  Map<String, dynamic> _serializeItem(PlayableItem item) => {
+    'id': item.id,
+    'title': item.title,
+    'artist': item.artist,
+    'provider': item.providerType.name,
+    'availability': item.availability.name,
+    'color': item.accentColor.toARGB32(),
+    if (item.album != null) 'album': item.album,
+    if (item.duration != null) 'durationMs': item.duration!.inMilliseconds,
+    if (item.artworkUrl != null) 'artworkUrl': item.artworkUrl,
+    if (item.streamUrl != null) 'streamUrl': item.streamUrl,
+    if (item.localFilePath != null) 'localFilePath': item.localFilePath,
+    if (item.youtubeVideoId != null) 'youtubeVideoId': item.youtubeVideoId,
+    if (item.externalUrl != null) 'externalUrl': item.externalUrl,
+    if (item.genres.isNotEmpty) 'genres': item.genres,
+    'supportsBg': item.supportsBackgroundPlayback,
+    'isPreview': item.isPreviewClip,
+  };
+
+  PlayableItem? _deserializeItem(Map<String, dynamic> m) {
+    final id = (m['id'] as String?) ?? '';
+    final title = (m['title'] as String?) ?? '';
+    if (id.isEmpty || title.isEmpty) return null;
+    final providerName = (m['provider'] as String?) ?? '';
+    final provider = MusicProviderType.values.firstWhere(
+      (p) => p.name == providerName,
+      orElse: () => MusicProviderType.youtube,
+    );
+    final availName = (m['availability'] as String?) ?? '';
+    final availability = PlaybackAvailability.values.firstWhere(
+      (a) => a.name == availName,
+      orElse: () => PlaybackAvailability.embeddedPlayer,
+    );
+    final durationMs = m['durationMs'] as int?;
+    return PlayableItem(
+      id: id,
+      title: title,
+      artist: (m['artist'] as String?) ?? 'Music Artist',
+      providerType: provider,
+      availability: availability,
+      accentColor: Color((m['color'] as int?) ?? 0xFFE8A948),
+      album: m['album'] as String?,
+      duration: durationMs != null ? Duration(milliseconds: durationMs) : null,
+      artworkUrl: m['artworkUrl'] as String?,
+      streamUrl: m['streamUrl'] as String?,
+      localFilePath: m['localFilePath'] as String?,
+      youtubeVideoId: m['youtubeVideoId'] as String?,
+      externalUrl: m['externalUrl'] as String?,
+      genres: (m['genres'] as List?)?.whereType<String>().toList() ?? const [],
+      supportsBackgroundPlayback: (m['supportsBg'] as bool?) ?? false,
+      isPreviewClip: (m['isPreview'] as bool?) ?? false,
+    );
   }
 }
 

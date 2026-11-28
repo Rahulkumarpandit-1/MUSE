@@ -37,6 +37,24 @@ class _RecordingAudioEngine implements AudioEngine {
   Future<void> Function()? onSkipPrevious;
 
   @override
+  Future<void> Function()? onPlayRequested;
+
+  @override
+  Future<void> Function()? onPauseRequested;
+
+  @override
+  Future<void> Function(Duration)? onSeekRequested;
+
+  @override
+  Future<void> syncExternalPlayback(
+    PlayableItem item, {
+    required bool isPlaying,
+    required Duration position,
+    Duration? duration,
+    bool buffering = false,
+  }) async {}
+
+  @override
   Stream<Duration> get positionStream => _posController.stream;
 
   @override
@@ -557,6 +575,52 @@ void main() {
         expect(previewClip.showBadge, isFalse);
       },
     );
+    test(
+      'addToQueue queues at top sequentially without removing songs, and playFromQueue promotes tapped song to top',
+      () async {
+        final engine = _RecordingAudioEngine();
+        final container = ProviderContainer(
+          overrides: [audioEngineProvider.overrideWithValue(engine)],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(playerProvider.notifier);
+        final q = [
+          _makeAudioItem('1', 'One'),
+          _makeAudioItem('2', 'Two'),
+          _makeAudioItem('3', 'Three'),
+        ];
+        await notifier.playQueue(q);
+
+        // First Add to Queue inserts right after current playing track without deleting Two or Three.
+        notifier.addToQueue(_makeAudioItem('a1', 'Queued A'));
+        expect(container.read(playerProvider).queue.map((e) => e.id).toList(), [
+          '1',
+          'a1',
+          '2',
+          '3',
+        ]);
+
+        // Second Add to Queue inserts right after Queued A (before auto upcoming songs).
+        notifier.addToQueue(_makeAudioItem('a2', 'Queued B'));
+        expect(container.read(playerProvider).queue.map((e) => e.id).toList(), [
+          '1',
+          'a1',
+          'a2',
+          '2',
+          '3',
+        ]);
+
+        // Playing index 3 ('2') from QueueSheet promotes it to index 0 by removing items above it.
+        await notifier.playFromQueue(3);
+        expect(container.read(playerProvider).currentIndex, 0);
+        expect(container.read(playerProvider).currentItem?.id, '2');
+        expect(container.read(playerProvider).queue.map((e) => e.id).toList(), [
+          '2',
+          '3',
+        ]);
+      },
+    );
   });
 
   group('NowPlayingScreen & Queue sheet widgets', () {
@@ -601,11 +665,11 @@ void main() {
         expect(find.text('Synced · LRCLIB'), findsOneWidget);
         expect(find.text('Second chorus line'), findsOneWidget);
 
-        // Second line should use active primaryLight color.
+        // Active sung line should use bright white font color.
         final secondLineWidget = tester.widget<Text>(
           find.text('Second chorus line'),
         );
-        expect(secondLineWidget.style?.color, MuseColors.primaryLight);
+        expect(secondLineWidget.style?.color, Colors.white);
 
         // Open Queue sheet from NowPlayingScreen top bar.
         await tester.tap(find.byTooltip('Queue'));

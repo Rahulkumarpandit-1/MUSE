@@ -6,6 +6,7 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
 import '../../../core/theme/muse_theme.dart';
+import '../../../data/models/lyrics.dart';
 import '../../../data/providers/youtube_provider.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/glass_container.dart';
@@ -40,8 +41,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final inCooldown =
         config.hasYoutubeKey &&
         YouTubeProvider.isKeyInCooldown(config.youtubeApiKey);
-    final isUsingBundledKey =
-        config.youtubeApiKey.trim() == MuseConfig.bundledYoutubeApiKey;
+    final isUsingBundledKey = config.youtubeApiKey
+        .split(RegExp(r'[\s,;]+'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .every(
+          (k) =>
+              k == MuseConfig.legacyBundledYoutubeApiKey ||
+              k == MuseConfig.secondaryBundledYoutubeApiKey,
+        );
 
     return Scaffold(
       backgroundColor: MuseColors.background,
@@ -161,6 +169,55 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       : MuseColors.textSecondary,
                   onTap: () => showApiKeysDialog(context, ref),
                 ),
+                Padding(
+                  padding: const EdgeInsets.all(MuseSpacing.md + 2),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.lyrics_outlined,
+                            color: colorScheme.primary,
+                            size: 20,
+                          ),
+                          const SizedBox(width: MuseSpacing.md),
+                          Expanded(
+                            child: Text(
+                              'Primary Lyrics Provider',
+                              style: textTheme.titleSmall,
+                            ),
+                          ),
+                          SourceBadge(
+                            label: prefs.primaryLyricsProvider.label,
+                            accentColor: MuseColors.secondary,
+                            compact: true,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Automatically falls back across all other providers if a song is missing',
+                        style: textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: MuseSpacing.sm),
+                      Wrap(
+                        spacing: MuseSpacing.sm,
+                        runSpacing: MuseSpacing.xs,
+                        children: [
+                          for (final provider in MuseLyricsProviderPref.values)
+                            ChoiceChip(
+                              label: Text(provider.label),
+                              selected: prefs.primaryLyricsProvider == provider,
+                              onSelected: (_) => prefsNotifier
+                                  .setPrimaryLyricsProvider(provider),
+                              showCheckmark: false,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: MuseSpacing.md),
@@ -239,9 +296,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               style: textTheme.titleSmall,
                             ),
                           ),
-                          if (prefs.sleepTimerMinutes != null)
+                          if (prefs.hasSleepTimer)
                             SourceBadge(
-                              label: '${prefs.sleepTimerMinutes}m set',
+                              label: prefs.sleepTimerBadgeLabel,
                               accentColor: colorScheme.primary,
                               compact: true,
                             ),
@@ -252,14 +309,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         spacing: MuseSpacing.sm,
                         runSpacing: MuseSpacing.xs,
                         children: [
-                          for (final mins in const [null, 15, 30, 60])
+                          ChoiceChip(
+                            label: const Text('Off'),
+                            selected: !prefs.hasSleepTimer,
+                            onSelected: (_) =>
+                                prefsNotifier.setSleepTimer(null),
+                            showCheckmark: false,
+                          ),
+                          for (final mins in const [15, 30, 45, 60])
                             ChoiceChip(
-                              label: Text(mins == null ? 'Off' : '$mins min'),
-                              selected: prefs.sleepTimerMinutes == mins,
+                              label: Text('$mins min'),
+                              selected:
+                                  !prefs.sleepTimerEndOfTrack &&
+                                  prefs.sleepTimerMinutes == mins,
                               onSelected: (_) =>
                                   prefsNotifier.setSleepTimer(mins),
                               showCheckmark: false,
                             ),
+                          ChoiceChip(
+                            label: const Text('End of song'),
+                            selected: prefs.sleepTimerEndOfTrack,
+                            onSelected: (_) => prefsNotifier.setSleepTimer(
+                              null,
+                              endOfTrack: true,
+                            ),
+                            showCheckmark: false,
+                          ),
                         ],
                       ),
                     ],

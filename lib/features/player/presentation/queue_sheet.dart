@@ -28,7 +28,16 @@ class _MuseQueueSheetBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(playerProvider);
+    final queue = ref.watch(playerProvider.select((s) => s.queue));
+    final currentIndex = ref.watch(
+      playerProvider.select((s) => s.currentIndex),
+    );
+    final infiniteQueueEnabled = ref.watch(
+      playerProvider.select((s) => s.infiniteQueueEnabled),
+    );
+    final isLoadingInfiniteQueue = ref.watch(
+      playerProvider.select((s) => s.isLoadingInfiniteQueue),
+    );
     final notifier = ref.read(playerProvider.notifier);
     final textTheme = Theme.of(context).textTheme;
 
@@ -42,8 +51,8 @@ class _MuseQueueSheetBody extends ConsumerWidget {
           borderRadius: const BorderRadius.vertical(
             top: Radius.circular(MuseSpacing.radiusXl),
           ),
-          blurSigma: 24,
-          fillAlpha: 0.86,
+          enableBlur: false,
+          fillAlpha: 0.96,
           borderColor: Colors.white.withValues(alpha: 0.14),
           child: Column(
             children: [
@@ -73,19 +82,19 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                         children: [
                           Text('Playback Queue', style: textTheme.titleLarge),
                           Text(
-                            state.queue.isEmpty
+                            queue.isEmpty
                                 ? 'No tracks queued'
-                                : state.infiniteQueueEnabled
-                                ? '${state.queue.length} track(s) · Auto-expanding · Drag to reorder'
-                                : '${state.queue.length} track(s) · Drag to reorder',
+                                : infiniteQueueEnabled
+                                ? '${queue.length} track(s) · Auto-expanding · Tap to move top'
+                                : '${queue.length} track(s) · Drag to reorder',
                             style: textTheme.bodySmall,
                           ),
                         ],
                       ),
                     ),
-                    if (state.queue.isNotEmpty)
+                    if (queue.isNotEmpty)
                       TextButton.icon(
-                        onPressed: state.isLoadingInfiniteQueue
+                        onPressed: isLoadingInfiniteQueue
                             ? null
                             : () async {
                                 final added = await notifier
@@ -104,7 +113,7 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                                     );
                                 }
                               },
-                        icon: state.isLoadingInfiniteQueue
+                        icon: isLoadingInfiniteQueue
                             ? const SizedBox(
                                 width: 14,
                                 height: 14,
@@ -115,7 +124,7 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                             : const Icon(Icons.add_rounded, size: 17),
                         label: const Text('More'),
                       ),
-                    if (state.queue.length > 2)
+                    if (queue.length > 2)
                       IconButton(
                         onPressed: notifier.shuffleQueue,
                         icon: Icon(
@@ -125,7 +134,7 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                         ),
                         tooltip: 'Shuffle upcoming queue',
                       ),
-                    if (state.queue.isNotEmpty)
+                    if (queue.isNotEmpty)
                       TextButton(
                         onPressed: () {
                           notifier.clearQueue();
@@ -137,7 +146,7 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                 ),
               ),
               const Divider(height: 1),
-              if (state.queue.isEmpty)
+              if (queue.isEmpty)
                 Expanded(
                   child: Center(
                     child: Padding(
@@ -174,91 +183,98 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                       horizontal: MuseSpacing.md,
                       vertical: MuseSpacing.sm,
                     ),
-                    itemCount: state.queue.length,
+                    itemCount: queue.length,
                     onReorderItem: notifier.reorderQueue,
                     itemBuilder: (context, index) {
-                      final item = state.queue[index];
-                      final isActive = index == state.currentIndex;
+                      final item = queue[index];
+                      final isActive = index == currentIndex;
 
-                      return Container(
+                      return RepaintBoundary(
                         key: ValueKey('q_${item.id}_$index'),
-                        margin: const EdgeInsets.only(bottom: MuseSpacing.xs),
-                        decoration: museGlassCardDecoration(
-                          highlighted: isActive,
-                          accentColor: item.accentColor,
-                        ),
-                        child: ListTile(
-                          onTap: () => notifier.skipToIndex(index),
-                          leading: MuseArtwork(
-                            size: 46,
-                            accentColor: item.accentColor,
-                            imageUrl: item.artworkUrl,
-                            fallbackIcon: item.fallbackIcon,
-                            borderRadius: MuseSpacing.borderRadiusSm,
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: MuseSpacing.xs),
+                          decoration: museGlassCardDecoration(
+                            highlighted: isActive,
+                            accentColor: isActive
+                                ? context.musePrimary
+                                : item.accentColor,
                           ),
-                          title: Text(
-                            item.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: textTheme.titleSmall?.copyWith(
-                              color: isActive
-                                  ? MuseColors.primaryLight
-                                  : MuseColors.textPrimary,
+                          child: ListTile(
+                            onTap: () => notifier.playFromQueue(index),
+                            leading: MuseArtwork(
+                              size: 46,
+                              accentColor: item.accentColor,
+                              imageUrl: item.artworkUrl,
+                              fallbackIcon: item.fallbackIcon,
+                              borderRadius: MuseSpacing.borderRadiusSm,
                             ),
-                          ),
-                          subtitle: Row(
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  item.artist,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: textTheme.bodySmall,
-                                ),
+                            title: Text(
+                              item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.titleSmall?.copyWith(
+                                color: isActive
+                                    ? context.musePrimaryLight
+                                    : MuseColors.textPrimary,
                               ),
-                              if (item.showBadge) ...[
-                                const SizedBox(width: MuseSpacing.xs),
-                                SourceBadge(
-                                  label: item.uiBadgeLabel,
-                                  accentColor: item.accentColor,
-                                  compact: true,
-                                ),
-                              ],
-                            ],
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                onPressed: () => showTrackActionsSheet(
-                                  context,
-                                  ref,
-                                  track: item.toTrack(),
-                                ),
-                                icon: const Icon(
-                                  Icons.more_vert_rounded,
-                                  size: 18,
-                                  color: MuseColors.textSecondary,
-                                ),
-                                tooltip: 'More options',
-                              ),
-                              IconButton(
-                                onPressed: () =>
-                                    notifier.removeFromQueue(index),
-                                icon: const Icon(Icons.close_rounded, size: 18),
-                                tooltip: 'Remove from queue',
-                              ),
-                              ReorderableDragStartListener(
-                                index: index,
-                                child: const Padding(
-                                  padding: EdgeInsets.all(MuseSpacing.xs),
-                                  child: Icon(
-                                    Icons.drag_handle_rounded,
-                                    color: MuseColors.textTertiary,
+                            ),
+                            subtitle: Row(
+                              children: [
+                                Flexible(
+                                  child: Text(
+                                    item.artist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: textTheme.bodySmall,
                                   ),
                                 ),
-                              ),
-                            ],
+                                if (item.showBadge) ...[
+                                  const SizedBox(width: MuseSpacing.xs),
+                                  SourceBadge(
+                                    label: item.uiBadgeLabel,
+                                    accentColor: item.accentColor,
+                                    compact: true,
+                                  ),
+                                ],
+                              ],
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  onPressed: () => showTrackActionsSheet(
+                                    context,
+                                    ref,
+                                    track: item.toTrack(),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.more_vert_rounded,
+                                    size: 18,
+                                    color: MuseColors.textSecondary,
+                                  ),
+                                  tooltip: 'More options',
+                                ),
+                                IconButton(
+                                  onPressed: () =>
+                                      notifier.removeFromQueue(index),
+                                  icon: const Icon(
+                                    Icons.close_rounded,
+                                    size: 18,
+                                  ),
+                                  tooltip: 'Remove from queue',
+                                ),
+                                ReorderableDragStartListener(
+                                  index: index,
+                                  child: const Padding(
+                                    padding: EdgeInsets.all(MuseSpacing.xs),
+                                    child: Icon(
+                                      Icons.drag_handle_rounded,
+                                      color: MuseColors.textTertiary,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       );

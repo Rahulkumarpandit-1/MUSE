@@ -29,6 +29,20 @@ abstract interface class AudioEngine {
 
   set onSkipPrevious(Future<void> Function()? callback);
 
+  set onPlayRequested(Future<void> Function()? callback);
+
+  set onPauseRequested(Future<void> Function()? callback);
+
+  set onSeekRequested(Future<void> Function(Duration)? callback);
+
+  Future<void> syncExternalPlayback(
+    PlayableItem item, {
+    required bool isPlaying,
+    required Duration position,
+    Duration? duration,
+    bool buffering = false,
+  });
+
   Future<void> loadAndPlay(PlayableItem item);
 
   Future<void> play();
@@ -59,6 +73,24 @@ class NoopAudioEngine implements AudioEngine {
 
   @override
   Future<void> Function()? onSkipPrevious;
+
+  @override
+  Future<void> Function()? onPlayRequested;
+
+  @override
+  Future<void> Function()? onPauseRequested;
+
+  @override
+  Future<void> Function(Duration)? onSeekRequested;
+
+  @override
+  Future<void> syncExternalPlayback(
+    PlayableItem item, {
+    required bool isPlaying,
+    required Duration position,
+    Duration? duration,
+    bool buffering = false,
+  }) async {}
 
   @override
   Stream<Duration> get positionStream => _posController.stream;

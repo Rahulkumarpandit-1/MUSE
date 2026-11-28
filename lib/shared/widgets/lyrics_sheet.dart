@@ -376,7 +376,7 @@ class _MuseLyricsSheetBodyState extends ConsumerState<_MuseLyricsSheetBody> {
                                 style: textTheme.bodyLarge?.copyWith(
                                   height: 1.55,
                                   color: isCurrentLine
-                                      ? MuseColors.textPrimary
+                                      ? Colors.white
                                       : MuseColors.textSecondary,
                                   fontWeight: isCurrentLine
                                       ? FontWeight.w700

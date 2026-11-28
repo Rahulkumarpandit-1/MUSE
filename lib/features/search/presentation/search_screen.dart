@@ -135,7 +135,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final textTheme = Theme.of(context).textTheme;
     final state = ref.watch(searchProvider);
     final notifier = ref.read(searchProvider.notifier);
-    final playerState = ref.watch(playerProvider);
+    final activeTrackId = ref.watch(
+      playerProvider.select((s) => s.currentItem?.id ?? ''),
+    );
+    final isPlaying = ref.watch(playerProvider.select((s) => s.isPlaying));
+    final likedIds = ref.watch(playerProvider.select((s) => s.likedIds));
     final playerNotifier = ref.read(playerProvider.notifier);
     final dlState = ref.watch(downloadControllerProvider);
 
@@ -215,9 +219,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         availableWidth:
                             constraints.maxWidth - (horizontalPadding * 2),
                         history: state.history,
-                        activeTrackId: playerState.currentItem?.id ?? '',
-                        isPlaying: playerState.isPlaying,
-                        isLiked: playerState.isLiked,
+                        activeTrackId: activeTrackId,
+                        isPlaying: isPlaying,
+                        isLiked: likedIds.contains,
                         downloadedIds: {
                           for (final r in dlState.records) r.trackId,
                         },
@@ -265,9 +269,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                       _SearchResultsBody(
                         results: state.results!,
                         isWide: isWide,
-                        activeTrackId: playerState.currentItem?.id ?? '',
-                        isPlaying: playerState.isPlaying,
-                        isLiked: playerState.isLiked,
+                        activeTrackId: activeTrackId,
+                        isPlaying: isPlaying,
+                        isLiked: likedIds.contains,
                         downloadedIds: {
                           for (final r in dlState.records) r.trackId,
                         },

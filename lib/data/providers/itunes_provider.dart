@@ -378,11 +378,9 @@ class ITunesProvider implements SearchableMusicProvider {
           artistId: artistId.isNotEmpty ? 'it_art_$artistId' : null,
           albumTitle: albumTitle,
           albumId: albumId.isNotEmpty ? 'it_alb_$albumId' : null,
-          duration: previewUrl != null
-              ? const Duration(seconds: 30)
-              : (durationMs != null && durationMs > 0
-                    ? Duration(milliseconds: durationMs)
-                    : null),
+          duration: (durationMs != null && durationMs > 0)
+              ? Duration(milliseconds: durationMs)
+              : null,
           genres: [?genre],
           country: _nonEmpty(item['country']),
           artworkUrl: artworkUrl,
@@ -441,7 +439,7 @@ class ITunesProvider implements SearchableMusicProvider {
           title: title,
           artistName: artistName,
           albumTitle: albumTitle,
-          duration: previewUrl != null ? const Duration(seconds: 30) : null,
+          duration: null,
           genres: [?genre],
           artworkUrl: artworkUrl,
           releaseYear: _parseYear(releaseStr),

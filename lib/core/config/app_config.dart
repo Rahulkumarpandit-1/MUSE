@@ -29,8 +29,12 @@ class MuseConfig {
   static const String envSupabaseAnonKey = String.fromEnvironment(
     'SUPABASE_ANON_KEY',
   );
-  static const String bundledYoutubeApiKey =
+  static const String legacyBundledYoutubeApiKey =
       'AIzaSyBTsRnC3FfbynX9ckSwSiT2_d9-DxPv76Y';
+  static const String secondaryBundledYoutubeApiKey =
+      'AIzaSyDmZ29qXGUiPmYCqWKwjinY3_MHsuhI2ls';
+  static const String bundledYoutubeApiKey =
+      '$legacyBundledYoutubeApiKey,$secondaryBundledYoutubeApiKey';
 
   final String jamendoClientId;
   final String youtubeApiKey;
@@ -93,15 +97,20 @@ class MuseConfigStore {
       storedSupabaseAnonKey = prefs.getString(_supabaseAnonKeyKey) ?? '';
     }
 
+    final trimmedStoredYt = storedYoutube.trim();
+    final effectiveYoutubeKey = MuseConfig.envYoutubeApiKey.trim().isNotEmpty
+        ? MuseConfig.envYoutubeApiKey.trim()
+        : trimmedStoredYt.isEmpty
+        ? MuseConfig.bundledYoutubeApiKey
+        : (trimmedStoredYt == MuseConfig.legacyBundledYoutubeApiKey
+              ? MuseConfig.bundledYoutubeApiKey
+              : trimmedStoredYt);
+
     return MuseConfig(
       jamendoClientId: MuseConfig.envJamendoClientId.trim().isNotEmpty
           ? MuseConfig.envJamendoClientId.trim()
           : storedJamendo.trim(),
-      youtubeApiKey: MuseConfig.envYoutubeApiKey.trim().isNotEmpty
-          ? MuseConfig.envYoutubeApiKey.trim()
-          : (storedYoutube.trim().isNotEmpty
-                ? storedYoutube.trim()
-                : MuseConfig.bundledYoutubeApiKey),
+      youtubeApiKey: effectiveYoutubeKey,
       supabaseUrl: MuseConfig.envSupabaseUrl.trim().isNotEmpty
           ? MuseConfig.envSupabaseUrl.trim()
           : storedSupabaseUrl.trim(),

@@ -4,11 +4,34 @@ import 'package:flutter/foundation.dart';
 enum LyricsSourceType {
   embedded('Embedded Tag'),
   lrclib('LRCLIB'),
+  netease('NetEase Music'),
+  lyrist('Lyrist'),
   lyricsOvh('lyrics.ovh');
 
   const LyricsSourceType(this.displayName);
 
   final String displayName;
+}
+
+/// User-selectable primary lyrics provider preference.
+enum MuseLyricsProviderPref {
+  auto('auto', 'Auto (Synced First)'),
+  lrclib('lrclib', 'LRCLIB (Synced)'),
+  netease('netease', 'NetEase Music (Synced)'),
+  lyrist('lyrist', 'Lyrist'),
+  lyricsOvh('lyrics_ovh', 'lyrics.ovh');
+
+  const MuseLyricsProviderPref(this.id, this.label);
+
+  final String id;
+  final String label;
+
+  static MuseLyricsProviderPref fromId(String? id) {
+    return MuseLyricsProviderPref.values.firstWhere(
+      (p) => p.id == id,
+      orElse: () => MuseLyricsProviderPref.auto,
+    );
+  }
 }
 
 /// Single timestamped line parsed from standard LRC `[mm:ss.xx]` format.

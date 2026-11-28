@@ -10,6 +10,7 @@ import '../../data/models/lyrics.dart';
 import '../../data/providers/lyrics_provider.dart';
 import '../../data/providers/lyrics_providers_impl.dart';
 import '../../data/repositories/lyrics_repository.dart';
+import '../../features/settings/presentation/settings_controller.dart';
 
 /// Shared HTTP client reused across all MUSE providers and lyrics lookups.
 final museHttpClientProvider = Provider<MuseHttpClient>((ref) {
@@ -132,15 +133,26 @@ final localLibraryProvider =
 
 /// Registered lyrics providers in priority fallback order:
 /// 1. Embedded audio file tags (instant, offline)
-/// 2. LRCLIB (free synced + plain lyrics, no API key)
-/// 3. lyrics.ovh (free plain lyrics fallback, no API key)
+/// 2. User-selected primary provider (default Auto: LRCLIB -> NetEase Music -> Lyrist -> lyrics.ovh)
 final lyricsProvidersProvider = Provider<List<LyricsProvider>>((ref) {
   final client = ref.watch(museHttpClientProvider);
-  return [
-    const EmbeddedLocalLyricsProvider(),
-    LrclibLyricsProvider(httpClient: client),
-    LyricsOvhProvider(httpClient: client),
-  ];
+  final pref = ref.watch(
+    settingsPreferencesProvider.select((p) => p.primaryLyricsProvider),
+  );
+  final lrclib = LrclibLyricsProvider(httpClient: client);
+  final netease = NeteaseLyricsProvider(httpClient: client);
+  final lyrist = LyristLyricsProvider(httpClient: client);
+  final ovh = LyricsOvhProvider(httpClient: client);
+
+  final onlineChain = switch (pref) {
+    MuseLyricsProviderPref.auto ||
+    MuseLyricsProviderPref.lrclib => [lrclib, netease, lyrist, ovh],
+    MuseLyricsProviderPref.netease => [netease, lrclib, lyrist, ovh],
+    MuseLyricsProviderPref.lyrist => [lyrist, lrclib, netease, ovh],
+    MuseLyricsProviderPref.lyricsOvh => [ovh, lrclib, netease, lyrist],
+  };
+
+  return [const EmbeddedLocalLyricsProvider(), ...onlineChain];
 });
 
 final lyricsRepositoryProvider = Provider<LyricsRepository>((ref) {

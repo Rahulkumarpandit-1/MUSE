@@ -45,7 +45,11 @@ class HomeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final textTheme = Theme.of(context).textTheme;
     final selectedFilter = ref.watch(homeFilterProvider);
-    final playerState = ref.watch(playerProvider);
+    final activeTrackId = ref.watch(
+      playerProvider.select((s) => s.currentItem?.id ?? ''),
+    );
+    final isPlaying = ref.watch(playerProvider.select((s) => s.isPlaying));
+    final likedIds = ref.watch(playerProvider.select((s) => s.likedIds));
     final playerNotifier = ref.read(playerProvider.notifier);
     final libSnapshot =
         ref.watch(libraryControllerProvider).value ?? const LibrarySnapshot();
@@ -537,12 +541,6 @@ class HomeScreen extends ConsumerWidget {
                             .dismiss(),
                       ),
                       const SizedBox(height: MuseSpacing.lg),
-                    ] else if (homeDiscovery.youtubeWarning != null) ...[
-                      _YouTubeWarningBanner(
-                        message: homeDiscovery.youtubeWarning!,
-                        onFix: () => showApiKeysDialog(context, ref),
-                      ),
-                      const SizedBox(height: MuseSpacing.lg),
                     ],
 
                     // ── Compact Quick-Start & Interest Bar ─
@@ -557,7 +555,7 @@ class HomeScreen extends ConsumerWidget {
                     _QuickPicksGrid(
                       entries: quickPickEntries,
                       availableWidth: width - (horizontalPadding * 2),
-                      activeTrackId: playerState.currentItem?.id ?? '',
+                      activeTrackId: activeTrackId,
                     ),
                     const SizedBox(height: MuseSpacing.xxl),
 
@@ -645,7 +643,9 @@ class HomeScreen extends ConsumerWidget {
                       _LiveTracksSection(
                         tracks: chartTopSongs.take(6).toList(),
                         isWide: isWide,
-                        playerState: playerState,
+                        activeTrackId: activeTrackId,
+                        isPlaying: isPlaying,
+                        likedIds: likedIds,
                         downloadedIds: {
                           for (final r in dlState.records) r.trackId,
                         },
@@ -830,7 +830,9 @@ class HomeScreen extends ConsumerWidget {
                             r.track.id: r.primaryReason,
                         },
                         isWide: isWide,
-                        playerState: playerState,
+                        activeTrackId: activeTrackId,
+                        isPlaying: isPlaying,
+                        likedIds: likedIds,
                         downloadedIds: {
                           for (final r in dlState.records) r.trackId,
                         },
@@ -866,7 +868,9 @@ class HomeScreen extends ConsumerWidget {
                       _RecommendedTracksSection(
                         tracks: filteredTracks,
                         isWide: isWide,
-                        playerState: playerState,
+                        activeTrackId: activeTrackId,
+                        isPlaying: isPlaying,
+                        likedIds: likedIds,
                         onTap: handleTrackTap,
                         onToggleLike: (track) => playerNotifier.toggleLikeTrack(
                           PlayableItem.fromMockTrack(track).toTrack(),
@@ -1072,8 +1076,8 @@ class _PlaySomethingCard extends StatelessWidget {
     final primaryLight = context.musePrimaryLight;
     return GlassContainer(
       borderRadius: MuseSpacing.borderRadiusLg,
-      blurSigma: 18,
-      fillAlpha: 0.72,
+      enableBlur: false,
+      fillAlpha: 0.88,
       tintColor: const Color(0xFF13141D),
       borderColor: Colors.white.withValues(alpha: 0.14),
       glowColor: primary,
@@ -1242,128 +1246,130 @@ class _SquareGridCardState extends State<_SquareGridCard> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.all(MuseSpacing.sm + 2),
-          decoration: museGlassCardDecoration(
-            hovered: _hovered,
-            accentColor: widget.accentColor,
-            borderRadius: MuseSpacing.borderRadiusLg,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final size = constraints.biggest.shortestSide;
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Center(
-                          child: MuseArtwork(
-                            size: size,
-                            accentColor: widget.accentColor,
-                            imageUrl: widget.imageUrl,
-                            fallbackIcon: widget.fallbackIcon,
-                            borderRadius: MuseSpacing.borderRadiusMd,
-                          ),
-                        ),
-                        if (widget.badgeLabel != null)
-                          Positioned(
-                            top: 6,
-                            left: 6,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 7,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: MuseColors.background.withValues(
-                                  alpha: 0.82,
-                                ),
-                                borderRadius: MuseSpacing.borderRadiusSm,
-                              ),
-                              child: Text(
-                                widget.badgeLabel!,
-                                style: textTheme.labelSmall?.copyWith(
-                                  color: MuseColors.primaryLight,
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 9.5,
-                                  letterSpacing: 0.5,
-                                ),
-                              ),
+    return RepaintBoundary(
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            padding: const EdgeInsets.all(MuseSpacing.sm + 2),
+            decoration: museGlassCardDecoration(
+              hovered: _hovered,
+              accentColor: widget.accentColor,
+              borderRadius: MuseSpacing.borderRadiusLg,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final size = constraints.biggest.shortestSide;
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Center(
+                            child: MuseArtwork(
+                              size: size,
+                              accentColor: widget.accentColor,
+                              imageUrl: widget.imageUrl,
+                              fallbackIcon: widget.fallbackIcon,
+                              borderRadius: MuseSpacing.borderRadiusMd,
                             ),
                           ),
-                        if (widget.onSave != null)
-                          Positioned(
-                            top: 6,
-                            right: 6,
-                            child: InkWell(
-                              onTap: widget.onSave,
-                              borderRadius: MuseSpacing.borderRadiusRound,
+                          if (widget.badgeLabel != null)
+                            Positioned(
+                              top: 6,
+                              left: 6,
                               child: Container(
-                                width: 28,
-                                height: 28,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
+                                ),
                                 decoration: BoxDecoration(
                                   color: MuseColors.background.withValues(
                                     alpha: 0.82,
                                   ),
-                                  shape: BoxShape.circle,
+                                  borderRadius: MuseSpacing.borderRadiusSm,
                                 ),
-                                child: const Icon(
-                                  Icons.playlist_add_rounded,
-                                  color: MuseColors.textPrimary,
-                                  size: 16,
+                                child: Text(
+                                  widget.badgeLabel!,
+                                  style: textTheme.labelSmall?.copyWith(
+                                    color: MuseColors.primaryLight,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 9.5,
+                                    letterSpacing: 0.5,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        Positioned(
-                          right: 6,
-                          bottom: 6,
-                          child: Container(
-                            width: 30,
-                            height: 30,
-                            decoration: BoxDecoration(
-                              color: MuseColors.background.withValues(
-                                alpha: 0.78,
+                          if (widget.onSave != null)
+                            Positioned(
+                              top: 6,
+                              right: 6,
+                              child: InkWell(
+                                onTap: widget.onSave,
+                                borderRadius: MuseSpacing.borderRadiusRound,
+                                child: Container(
+                                  width: 28,
+                                  height: 28,
+                                  decoration: BoxDecoration(
+                                    color: MuseColors.background.withValues(
+                                      alpha: 0.82,
+                                    ),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: const Icon(
+                                    Icons.playlist_add_rounded,
+                                    color: MuseColors.textPrimary,
+                                    size: 16,
+                                  ),
+                                ),
                               ),
-                              shape: BoxShape.circle,
                             ),
-                            child: const Icon(
-                              Icons.play_arrow_rounded,
-                              color: MuseColors.primaryLight,
-                              size: 18,
+                          Positioned(
+                            right: 6,
+                            bottom: 6,
+                            child: Container(
+                              width: 30,
+                              height: 30,
+                              decoration: BoxDecoration(
+                                color: MuseColors.background.withValues(
+                                  alpha: 0.78,
+                                ),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.play_arrow_rounded,
+                                color: MuseColors.primaryLight,
+                                size: 18,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
-                    );
-                  },
+                        ],
+                      );
+                    },
+                  ),
                 ),
-              ),
-              const SizedBox(height: MuseSpacing.sm),
-              Text(
-                widget.title,
-                style: textTheme.titleSmall,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 1),
-              Text(
-                widget.subtitle,
-                style: textTheme.bodySmall,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
+                const SizedBox(height: MuseSpacing.sm),
+                Text(
+                  widget.title,
+                  style: textTheme.titleSmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  widget.subtitle,
+                  style: textTheme.bodySmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1498,61 +1504,63 @@ class _QuickPickTileState extends State<_QuickPickTile> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: widget.entry.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          decoration: museGlassCardDecoration(
-            highlighted: widget.isActive,
-            hovered: _hovered,
-            accentColor: widget.entry.accentColor,
-            borderRadius: MuseSpacing.borderRadiusMd,
-          ),
-          child: Row(
-            children: [
-              MuseArtwork(
-                size: 56,
-                accentColor: widget.entry.accentColor,
-                imageUrl: widget.entry.imageUrl,
-                fallbackIcon: widget.entry.fallbackIcon,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(MuseSpacing.radiusMd),
-                  bottomLeft: Radius.circular(MuseSpacing.radiusMd),
-                ),
-              ),
-              const SizedBox(width: MuseSpacing.sm + 2),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.only(right: MuseSpacing.sm),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.entry.title,
-                        style: textTheme.labelLarge?.copyWith(
-                          color: widget.isActive
-                              ? context.musePrimaryLight
-                              : MuseColors.textPrimary,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      Text(
-                        widget.entry.subtitle,
-                        style: textTheme.bodySmall?.copyWith(fontSize: 11),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
+    return RepaintBoundary(
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: widget.entry.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            decoration: museGlassCardDecoration(
+              highlighted: widget.isActive,
+              hovered: _hovered,
+              accentColor: widget.entry.accentColor,
+              borderRadius: MuseSpacing.borderRadiusMd,
+            ),
+            child: Row(
+              children: [
+                MuseArtwork(
+                  size: 56,
+                  accentColor: widget.entry.accentColor,
+                  imageUrl: widget.entry.imageUrl,
+                  fallbackIcon: widget.entry.fallbackIcon,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(MuseSpacing.radiusMd),
+                    bottomLeft: Radius.circular(MuseSpacing.radiusMd),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(width: MuseSpacing.sm + 2),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: MuseSpacing.sm),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.entry.title,
+                          style: textTheme.labelLarge?.copyWith(
+                            color: widget.isActive
+                                ? context.musePrimaryLight
+                                : MuseColors.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        Text(
+                          widget.entry.subtitle,
+                          style: textTheme.bodySmall?.copyWith(fontSize: 11),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1605,7 +1613,9 @@ class _LiveTracksSection extends StatelessWidget {
   const _LiveTracksSection({
     required this.tracks,
     required this.isWide,
-    required this.playerState,
+    required this.activeTrackId,
+    required this.isPlaying,
+    required this.likedIds,
     required this.onTap,
     required this.onToggleLike,
     required this.onAddToPlaylist,
@@ -1619,7 +1629,9 @@ class _LiveTracksSection extends StatelessWidget {
 
   final List<Track> tracks;
   final bool isWide;
-  final PlayerState playerState;
+  final String activeTrackId;
+  final bool isPlaying;
+  final Set<String> likedIds;
   final ValueChanged<Track> onTap;
   final ValueChanged<Track> onToggleLike;
   final ValueChanged<Track> onAddToPlaylist;
@@ -1656,9 +1668,9 @@ class _LiveTracksSection extends StatelessWidget {
           sourceLabel: sourceLabel,
           sourceColor: accentColor,
           isPlayable: track.isPlayable,
-          isActive: playerState.currentItem?.id == track.id,
-          isPlaying: playerState.isPlaying,
-          isLiked: playerState.isLiked(track.id),
+          isActive: activeTrackId == track.id,
+          isPlaying: isPlaying,
+          isLiked: likedIds.contains(track.id),
           isDownloaded: downloadedIds.contains(track.id),
           downloadProgress: progressByTrackId[track.id],
           onDownload: () => onDownload(track),
@@ -1678,7 +1690,9 @@ class _RecommendedTracksSection extends StatelessWidget {
   const _RecommendedTracksSection({
     required this.tracks,
     required this.isWide,
-    required this.playerState,
+    required this.activeTrackId,
+    required this.isPlaying,
+    required this.likedIds,
     required this.onTap,
     required this.onToggleLike,
     required this.onAddToPlaylist,
@@ -1688,7 +1702,9 @@ class _RecommendedTracksSection extends StatelessWidget {
 
   final List<MockTrack> tracks;
   final bool isWide;
-  final PlayerState playerState;
+  final String activeTrackId;
+  final bool isPlaying;
+  final Set<String> likedIds;
   final ValueChanged<MockTrack> onTap;
   final ValueChanged<MockTrack> onToggleLike;
   final ValueChanged<MockTrack> onAddToPlaylist;
@@ -1713,9 +1729,9 @@ class _RecommendedTracksSection extends StatelessWidget {
       sourceLabel: '',
       sourceColor: track.source.accentColor,
       isPlayable: track.source.isPlayable,
-      isActive: playerState.currentItem?.id == track.id,
-      isPlaying: playerState.isPlaying,
-      isLiked: playerState.isLiked(track.id),
+      isActive: activeTrackId == track.id,
+      isPlaying: isPlaying,
+      isLiked: likedIds.contains(track.id),
       duration: track.duration,
       onTap: () => onTap(track),
       onToggleLike: () => onToggleLike(track),
@@ -1787,73 +1803,75 @@ class _GenreCollectionCardState extends State<_GenreCollectionCard> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(
-            horizontal: MuseSpacing.md,
-            vertical: MuseSpacing.sm,
-          ),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                widget.genre.accentColor.withValues(
-                  alpha: _hovered || widget.selected ? 0.55 : 0.35,
-                ),
-                MuseColors.surfaceVariant,
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+    return RepaintBoundary(
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            padding: const EdgeInsets.symmetric(
+              horizontal: MuseSpacing.md,
+              vertical: MuseSpacing.sm,
             ),
-            borderRadius: MuseSpacing.borderRadiusMd,
-            border: Border.all(
-              color: widget.selected
-                  ? MuseColors.primary
-                  : _hovered
-                  ? MuseColors.border
-                  : MuseColors.borderSubtle,
-            ),
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: widget.genre.accentColor.withValues(alpha: 0.45),
-                  borderRadius: MuseSpacing.borderRadiusSm,
-                ),
-                child: Icon(widget.genre.icon, color: Colors.white, size: 18),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  widget.genre.accentColor.withValues(
+                    alpha: _hovered || widget.selected ? 0.55 : 0.35,
+                  ),
+                  MuseColors.surfaceVariant,
+                ],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
               ),
-              const SizedBox(width: MuseSpacing.sm + 2),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.genre.name,
-                      style: textTheme.titleSmall?.copyWith(
-                        color: MuseColors.textPrimary,
+              borderRadius: MuseSpacing.borderRadiusMd,
+              border: Border.all(
+                color: widget.selected
+                    ? MuseColors.primary
+                    : _hovered
+                    ? MuseColors.border
+                    : MuseColors.borderSubtle,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: widget.genre.accentColor.withValues(alpha: 0.45),
+                    borderRadius: MuseSpacing.borderRadiusSm,
+                  ),
+                  child: Icon(widget.genre.icon, color: Colors.white, size: 18),
+                ),
+                const SizedBox(width: MuseSpacing.sm + 2),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.genre.name,
+                        style: textTheme.titleSmall?.copyWith(
+                          color: MuseColors.textPrimary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      widget.genre.subtitle,
-                      style: textTheme.bodySmall?.copyWith(fontSize: 11),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
+                      Text(
+                        widget.genre.subtitle,
+                        style: textTheme.bodySmall?.copyWith(fontSize: 11),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1908,8 +1926,8 @@ class _YouTubeKeyBanner extends StatelessWidget {
         MuseSpacing.sm + 2,
       ),
       borderRadius: MuseSpacing.borderRadiusLg,
-      blurSigma: 16,
-      fillAlpha: 0.56,
+      enableBlur: false,
+      fillAlpha: 0.85,
       borderColor: MuseColors.primary.withValues(alpha: 0.35),
       glowColor: MuseColors.primary,
       child: Row(
@@ -1960,56 +1978,6 @@ class _YouTubeKeyBanner extends StatelessWidget {
   }
 }
 
-class _YouTubeWarningBanner extends StatelessWidget {
-  const _YouTubeWarningBanner({required this.message, required this.onFix});
-
-  final String message;
-  final VoidCallback onFix;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final lower = message.toLowerCase();
-    final isQuota =
-        lower.contains('429') ||
-        lower.contains('quota') ||
-        lower.contains('rate limit');
-    final displayText = isQuota
-        ? 'YouTube daily search quota (10k/day) reached — playing Charts, Electro & Audius free audio until reset, or tap Fix Key.'
-        : 'Music API key issue ($message). Check Google Cloud Credentials or tap Fix Key.';
-    return GlassContainer(
-      padding: const EdgeInsets.symmetric(
-        horizontal: MuseSpacing.md,
-        vertical: MuseSpacing.sm,
-      ),
-      borderRadius: MuseSpacing.borderRadiusMd,
-      blurSigma: 14,
-      fillAlpha: 0.65,
-      tintColor: MuseColors.warningContainer,
-      borderColor: MuseColors.warning.withValues(alpha: 0.45),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.warning_amber_rounded,
-            size: 20,
-            color: MuseColors.warning,
-          ),
-          const SizedBox(width: MuseSpacing.sm),
-          Expanded(
-            child: Text(
-              displayText,
-              style: textTheme.bodySmall?.copyWith(
-                color: MuseColors.textPrimary,
-              ),
-            ),
-          ),
-          TextButton(onPressed: onFix, child: const Text('Fix Key')),
-        ],
-      ),
-    );
-  }
-}
-
 // ── Curated Playlist Sheet ─────────────────────────────────────────────
 
 class _CuratedPlaylistSheet extends ConsumerStatefulWidget {
@@ -2045,7 +2013,11 @@ class _CuratedPlaylistSheetState extends ConsumerState<_CuratedPlaylistSheet> {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final playerState = ref.watch(playerProvider);
+    final activeTrackId = ref.watch(
+      playerProvider.select((s) => s.currentItem?.id ?? ''),
+    );
+    final isPlaying = ref.watch(playerProvider.select((s) => s.isPlaying));
+    final likedIds = ref.watch(playerProvider.select((s) => s.likedIds));
     final playerNotifier = ref.read(playerProvider.notifier);
     final dlState = ref.watch(downloadControllerProvider);
 
@@ -2059,8 +2031,8 @@ class _CuratedPlaylistSheetState extends ConsumerState<_CuratedPlaylistSheet> {
           borderRadius: const BorderRadius.vertical(
             top: Radius.circular(MuseSpacing.radiusXl),
           ),
-          blurSigma: 24,
-          fillAlpha: 0.9,
+          enableBlur: false,
+          fillAlpha: 0.95,
           padding: const EdgeInsets.fromLTRB(
             MuseSpacing.lg,
             MuseSpacing.md,
@@ -2165,9 +2137,9 @@ class _CuratedPlaylistSheetState extends ConsumerState<_CuratedPlaylistSheet> {
                             imageUrl: track.artworkUrl,
                             duration: track.duration,
                             isPlayable: track.isPlayable,
-                            isActive: playerState.currentItem?.id == track.id,
-                            isPlaying: playerState.isPlaying,
-                            isLiked: playerState.isLiked(track.id),
+                            isActive: activeTrackId == track.id,
+                            isPlaying: isPlaying,
+                            isLiked: likedIds.contains(track.id),
                             isDownloaded: dlState.isDownloaded(track.id),
                             downloadProgress: dlState.progressFor(track.id),
                             onDownload: () =>

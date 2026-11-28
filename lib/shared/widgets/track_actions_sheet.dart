@@ -13,6 +13,7 @@ import '../../features/downloads/presentation/downloads_screen.dart';
 import '../../features/player/domain/playback_models.dart';
 import '../../features/player/presentation/player_controller.dart';
 import '../../features/playlists/presentation/playlist_dialogs.dart';
+import '../../features/settings/presentation/settings_controller.dart';
 import 'glass_container.dart';
 import 'lyrics_sheet.dart';
 import 'muse_artwork.dart';
@@ -50,20 +51,115 @@ class _TrackActionsSheetBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final textTheme = Theme.of(context).textTheme;
-    final playerState = ref.watch(playerProvider);
+    final isLiked = ref.watch(
+      playerProvider.select((s) => s.isLiked(track.id)),
+    );
     final playerNotifier = ref.read(playerProvider.notifier);
     final dlState = ref.watch(downloadControllerProvider);
-    final isLiked = playerState.isLiked(track.id);
+    final settingsPrefs = ref.watch(settingsPreferencesProvider);
+    final settingsNotifier = ref.read(settingsPreferencesProvider.notifier);
     final isDownloaded = dlState.isDownloaded(track.id);
     final item = PlayableItem.fromTrack(track);
+
+    Future<void> showSleepTimerPicker() async {
+      final parentCtx = Navigator.of(context, rootNavigator: true).context;
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.of(context).pop();
+      await showModalBottomSheet<void>(
+        context: parentCtx,
+        backgroundColor: MuseColors.surfaceElevated,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(
+            top: Radius.circular(MuseSpacing.radiusXl),
+          ),
+        ),
+        builder: (timerCtx) {
+          final current = settingsPrefs;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                MuseSpacing.lg,
+                MuseSpacing.md,
+                MuseSpacing.lg,
+                MuseSpacing.xl,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.bedtime_outlined,
+                        color: MuseColors.primary,
+                      ),
+                      const SizedBox(width: MuseSpacing.sm),
+                      Text(
+                        'Sleep Timer',
+                        style: Theme.of(timerCtx).textTheme.titleLarge,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: MuseSpacing.md),
+                  for (final option in const [
+                    (label: 'Off', mins: null, endOfTrack: false),
+                    (label: '15 minutes', mins: 15, endOfTrack: false),
+                    (label: '30 minutes', mins: 30, endOfTrack: false),
+                    (label: '45 minutes', mins: 45, endOfTrack: false),
+                    (label: '60 minutes', mins: 60, endOfTrack: false),
+                    (
+                      label: 'End of current song',
+                      mins: null,
+                      endOfTrack: true,
+                    ),
+                  ])
+                    ListTile(
+                      leading: Icon(
+                        (option.endOfTrack && current.sleepTimerEndOfTrack) ||
+                                (!option.endOfTrack &&
+                                    !current.sleepTimerEndOfTrack &&
+                                    current.sleepTimerMinutes == option.mins)
+                            ? Icons.radio_button_checked_rounded
+                            : Icons.radio_button_off_rounded,
+                        color: MuseColors.primary,
+                      ),
+                      title: Text(option.label),
+                      onTap: () {
+                        settingsNotifier.setSleepTimer(
+                          option.mins,
+                          endOfTrack: option.endOfTrack,
+                        );
+                        Navigator.of(timerCtx).pop();
+                        messenger
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                option.endOfTrack
+                                    ? 'Playback will pause after this song.'
+                                    : option.mins == null
+                                    ? 'Sleep timer turned off.'
+                                    : 'Sleep timer set for ${option.mins} minutes.',
+                              ),
+                            ),
+                          );
+                      },
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      );
+    }
 
     return SafeArea(
       child: GlassContainer(
         borderRadius: const BorderRadius.vertical(
           top: Radius.circular(MuseSpacing.radiusXl),
         ),
-        blurSigma: 24,
-        fillAlpha: 0.9,
+        enableBlur: false,
+        fillAlpha: 0.94,
         padding: const EdgeInsets.fromLTRB(
           MuseSpacing.lg,
           MuseSpacing.md,
@@ -244,6 +340,16 @@ class _TrackActionsSheetBody extends ConsumerWidget {
                     triggerTrackDownload(context, rootRef, track);
                   },
                 ),
+              _ActionTile(
+                icon: Icons.bedtime_outlined,
+                iconColor: settingsPrefs.hasSleepTimer
+                    ? MuseColors.primaryLight
+                    : null,
+                label: settingsPrefs.hasSleepTimer
+                    ? 'Sleep Timer · ${settingsPrefs.sleepTimerBadgeLabel}'
+                    : 'Sleep Timer',
+                onTap: showSleepTimerPicker,
+              ),
               _ActionTile(
                 icon: Icons.share_outlined,
                 label: 'Copy Song Title & Artist',

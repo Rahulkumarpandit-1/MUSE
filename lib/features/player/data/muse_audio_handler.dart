@@ -24,6 +24,12 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
 
   Future<void> Function()? onSkipToNextRequested;
   Future<void> Function()? onSkipToPreviousRequested;
+  Future<void> Function()? onPlayRequested;
+  Future<void> Function()? onPauseRequested;
+  Future<void> Function(Duration)? onSeekRequested;
+
+  bool _externalActive = false;
+  String? _lastExternalMediaKey;
 
   final _errorController = StreamController<String>.broadcast();
 
@@ -42,6 +48,7 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
   void _pipePlayerEvents() {
     _player.playbackEventStream.listen(
       (event) {
+        if (_externalActive) return;
         final playing = _player.playing;
         playbackState.add(
           playbackState.value.copyWith(
@@ -77,6 +84,7 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
     );
 
     _player.durationStream.listen((duration) {
+      if (_externalActive) return;
       final current = mediaItem.value;
       if (current != null && duration != null) {
         mediaItem.add(current.copyWith(duration: duration));
@@ -85,6 +93,8 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
   }
 
   Future<void> loadAndPlayItem(PlayableItem item) async {
+    _externalActive = false;
+    _lastExternalMediaKey = null;
     final uri = _resolveUri(item);
     if (uri == null) {
       throw StateError('No playable URI for "${item.title}".');
@@ -132,20 +142,97 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
     return 'Playback failed for this source.';
   }
 
-  @override
-  Future<void> play() => _player.play();
+  /// Mirrors active embedded/external playback onto the OS media notification
+  /// so full-length songs also show track artwork, title, and transport controls.
+  Future<void> syncExternalPlayback(
+    PlayableItem item, {
+    required bool isPlaying,
+    required Duration position,
+    Duration? duration,
+    bool buffering = false,
+  }) async {
+    _externalActive = true;
+    final resolvedDuration = (duration != null && duration > Duration.zero)
+        ? duration
+        : item.duration;
+    final mediaKey =
+        '${item.id}|${item.title}|${item.artist}|${item.artworkUrl}|${resolvedDuration?.inMilliseconds}';
+    if (_lastExternalMediaKey != mediaKey) {
+      _lastExternalMediaKey = mediaKey;
+      mediaItem.add(
+        MediaItem(
+          id: item.id,
+          title: item.title,
+          artist: item.artist,
+          album: (item.album != null && item.album!.isNotEmpty)
+              ? item.album
+              : 'MUSE',
+          duration: resolvedDuration,
+          artUri: item.artworkUrl != null
+              ? Uri.tryParse(item.artworkUrl!)
+              : null,
+        ),
+      );
+    }
+
+    playbackState.add(
+      playbackState.value.copyWith(
+        controls: [
+          MediaControl.skipToPrevious,
+          if (isPlaying) MediaControl.pause else MediaControl.play,
+          MediaControl.stop,
+          MediaControl.skipToNext,
+        ],
+        systemActions: const {
+          MediaAction.seek,
+          MediaAction.seekForward,
+          MediaAction.seekBackward,
+        },
+        androidCompactActionIndices: const [0, 1, 3],
+        processingState: buffering
+            ? AudioProcessingState.buffering
+            : AudioProcessingState.ready,
+        playing: isPlaying,
+        updatePosition: position,
+        speed: isPlaying ? 1.0 : 0.0,
+      ),
+    );
+  }
 
   @override
-  Future<void> pause() => _player.pause();
+  Future<void> play() async {
+    if (_externalActive) {
+      await onPlayRequested?.call();
+      return;
+    }
+    await _player.play();
+  }
+
+  @override
+  Future<void> pause() async {
+    if (_externalActive) {
+      await onPauseRequested?.call();
+      return;
+    }
+    await _player.pause();
+  }
 
   @override
   Future<void> stop() async {
+    _externalActive = false;
+    _lastExternalMediaKey = null;
     await _player.stop();
     await super.stop();
   }
 
   @override
-  Future<void> seek(Duration position) => _player.seek(position);
+  Future<void> seek(Duration position) async {
+    if (_externalActive) {
+      await onSeekRequested?.call(position);
+      return;
+    }
+    await _player.seek(position);
+  }
 
   @override
   Future<void> skipToNext() async {
@@ -180,6 +267,36 @@ class JustAudioEngine implements AudioEngine {
   set onSkipPrevious(Future<void> Function()? callback) {
     _handler.onSkipToPreviousRequested = callback;
   }
+
+  @override
+  set onPlayRequested(Future<void> Function()? callback) {
+    _handler.onPlayRequested = callback;
+  }
+
+  @override
+  set onPauseRequested(Future<void> Function()? callback) {
+    _handler.onPauseRequested = callback;
+  }
+
+  @override
+  set onSeekRequested(Future<void> Function(Duration)? callback) {
+    _handler.onSeekRequested = callback;
+  }
+
+  @override
+  Future<void> syncExternalPlayback(
+    PlayableItem item, {
+    required bool isPlaying,
+    required Duration position,
+    Duration? duration,
+    bool buffering = false,
+  }) => _handler.syncExternalPlayback(
+    item,
+    isPlaying: isPlaying,
+    position: position,
+    duration: duration,
+    buffering: buffering,
+  );
 
   @override
   Stream<Duration> get positionStream => _handler.player.positionStream;

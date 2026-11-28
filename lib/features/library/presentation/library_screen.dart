@@ -90,12 +90,16 @@ class LibraryScreen extends ConsumerWidget {
     final snapshot =
         ref.watch(libraryControllerProvider).value ?? const LibrarySnapshot();
     final downloadState = ref.watch(downloadControllerProvider);
-    final playerState = ref.watch(playerProvider);
+    final activeTrackId = ref.watch(
+      playerProvider.select((s) => s.currentItem?.id ?? ''),
+    );
+    final isPlaying = ref.watch(playerProvider.select((s) => s.isPlaying));
+    final likedIds = ref.watch(playerProvider.select((s) => s.likedIds));
     final playerNotifier = ref.read(playerProvider.notifier);
 
     final likedCount = snapshot.likedTracks.isNotEmpty
         ? snapshot.likedTracks.length
-        : playerState.likedIds.length;
+        : likedIds.length;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -293,10 +297,9 @@ class LibraryScreen extends ConsumerWidget {
                       sourceLabel: 'Local',
                       sourceColor: MuseColors.primary,
                       isPlayable: true,
-                      isActive:
-                          playerState.currentItem?.id == record.toTrack().id,
-                      isPlaying: playerState.isPlaying,
-                      isLiked: playerState.isLiked(record.toTrack().id),
+                      isActive: activeTrackId == record.toTrack().id,
+                      isPlaying: isPlaying,
+                      isLiked: likedIds.contains(record.toTrack().id),
                       duration: record.durationMs != null
                           ? Duration(milliseconds: record.durationMs!)
                           : null,

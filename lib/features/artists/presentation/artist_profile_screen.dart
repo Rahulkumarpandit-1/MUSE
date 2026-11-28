@@ -13,7 +13,6 @@ import '../../../data/models/artist.dart';
 import '../../../data/models/music_source.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
-import '../../../data/providers/deezer_provider.dart';
 import '../../../data/providers/itunes_provider.dart';
 import '../../../data/providers/youtube_provider.dart';
 import '../../../shared/state/app_providers.dart';
@@ -85,7 +84,6 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
     final httpClient = ref.read(museHttpClientProvider);
     final config = ref.read(museConfigProvider).value ?? const MuseConfig();
     final itunes = ITunesProvider(httpClient: httpClient);
-    final deezer = DeezerProvider(httpClient: httpClient);
     final lookupArtist = _cleanPrimaryArtistName(widget.artist.name);
 
     try {
@@ -95,11 +93,6 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
             ? widget.artist.providerArtistId
             : null,
       );
-
-      final deezerFuture =
-          widget.artist.providerType == MusicProviderType.deezer
-          ? deezer.fetchArtistDiscography(widget.artist.providerArtistId)
-          : Future.value((tracks: const <Track>[], albums: const <Album>[]));
 
       final ytFuture =
           config.hasYoutubeKey &&
@@ -121,17 +114,13 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
           (_) =>
               (artist: null, albums: const <Album>[], songs: const <Track>[]),
         ),
-        deezerFuture.catchError(
-          (_) => (tracks: const <Track>[], albums: const <Album>[]),
-        ),
         ytFuture.catchError((_) => null),
       ]);
 
       final itRes =
           results[0]
               as ({Artist? artist, List<Album> albums, List<Track> songs});
-      final dzRes = results[1] as ({List<Track> tracks, List<Album> albums});
-      final ytOutcome = results[2] as ProviderSearchOutcome?;
+      final ytOutcome = results[1] as ProviderSearchOutcome?;
 
       // If strict artist lookup returned nothing, fall back to track search
       // for original singles by that artist.
@@ -153,11 +142,10 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
       }
 
       if (ytOutcome != null) mergeList(ytOutcome.tracks);
-      mergeList(dzRes.tracks);
       mergeList(itunesSongs);
 
       final mergedAlbums = <String, Album>{};
-      for (final a in [...itRes.albums, ...dzRes.albums]) {
+      for (final a in itRes.albums) {
         final key = a.title.trim().toLowerCase();
         mergedAlbums.putIfAbsent(key, () => a);
       }
@@ -196,17 +184,9 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
     final httpClient = ref.read(museHttpClientProvider);
     List<Track> fetched = const [];
     try {
-      if (album.providerType == MusicProviderType.deezer) {
-        fetched = await DeezerProvider(httpClient: httpClient).fetchAlbumTracks(
-          album.providerAlbumId,
-          albumTitle: album.title,
-          artworkUrl: album.artworkUrl,
-        );
-      } else {
-        fetched = await ITunesProvider(
-          httpClient: httpClient,
-        ).fetchAlbumTracks(album.providerAlbumId);
-      }
+      fetched = await ITunesProvider(
+        httpClient: httpClient,
+      ).fetchAlbumTracks(album.providerAlbumId);
       if (fetched.isEmpty) {
         fetched = await ITunesProvider(
           httpClient: httpClient,
@@ -281,7 +261,11 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
     final textTheme = Theme.of(context).textTheme;
     final snapshot = ref.watch(libraryControllerProvider).value;
     final isFollowed = snapshot?.isArtistFollowed(widget.artist.id) ?? false;
-    final playerState = ref.watch(playerProvider);
+    final activeTrackId = ref.watch(
+      playerProvider.select((s) => s.currentItem?.id ?? ''),
+    );
+    final isPlaying = ref.watch(playerProvider.select((s) => s.isPlaying));
+    final likedIds = ref.watch(playerProvider.select((s) => s.likedIds));
     final playerNotifier = ref.read(playerProvider.notifier);
     final dlState = ref.watch(downloadControllerProvider);
 
@@ -340,8 +324,8 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
                       // ── Artist Hero Banner ───────────────────────────
                       GlassContainer(
                         padding: const EdgeInsets.all(MuseSpacing.xl),
-                        blurSigma: 18,
-                        fillAlpha: 0.52,
+                        enableBlur: false,
+                        fillAlpha: 0.72,
                         glowColor: widget.artist.providerType.accentColor,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -577,10 +561,9 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
                                       primary?.providerType.accentColor ??
                                       MuseColors.primary,
                                   isPlayable: track.isPlayable,
-                                  isActive:
-                                      playerState.currentItem?.id == track.id,
-                                  isPlaying: playerState.isPlaying,
-                                  isLiked: playerState.isLiked(track.id),
+                                  isActive: activeTrackId == track.id,
+                                  isPlaying: isPlaying,
+                                  isLiked: likedIds.contains(track.id),
                                   isDownloaded: dlState.isDownloaded(track.id),
                                   downloadProgress: dlState.progressFor(
                                     track.id,

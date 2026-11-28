@@ -149,6 +149,62 @@ void main() {
         httpClient.dispose();
       },
     );
+
+    test(
+      'NeteaseLyricsProvider parses synced LRC and LyristLyricsProvider parses plain lyrics',
+      () async {
+        final neteaseClient = MuseHttpClient(
+          client: MockClient((request) async {
+            if (request.url.path.contains('/search/get/web')) {
+              return http.Response(
+                jsonEncode({
+                  'result': {
+                    'songs': [
+                      {'id': 42, 'name': 'Midnight City'},
+                    ],
+                  },
+                }),
+                200,
+              );
+            }
+            return http.Response(
+              jsonEncode({
+                'lrc': {'lyric': '[00:12.00] Waiting in a car'},
+              }),
+              200,
+            );
+          }),
+        );
+        final netease = NeteaseLyricsProvider(httpClient: neteaseClient);
+        final netRes = await netease.fetchLyrics(
+          const LyricsQuery(title: 'Midnight City', artist: 'M83'),
+        );
+        expect(netRes?.source, LyricsSourceType.netease);
+        expect(netRes?.hasSyncedLyrics, isTrue);
+        expect(netRes?.syncedLines.first.text, 'Waiting in a car');
+        neteaseClient.dispose();
+
+        final lyristClient = MuseHttpClient(
+          client: MockClient(
+            (_) async => http.Response(
+              jsonEncode({
+                'title': 'Midnight City',
+                'artist': 'M83',
+                'lyrics': 'Waiting in a car\nWaiting for a ride',
+              }),
+              200,
+            ),
+          ),
+        );
+        final lyrist = LyristLyricsProvider(httpClient: lyristClient);
+        final lyRes = await lyrist.fetchLyrics(
+          const LyricsQuery(title: 'Midnight City', artist: 'M83'),
+        );
+        expect(lyRes?.source, LyricsSourceType.lyrist);
+        expect(lyRes?.plainLyrics, contains('Waiting for a ride'));
+        lyristClient.dispose();
+      },
+    );
   });
 
   group('LyricsRepository fallback chain', () {

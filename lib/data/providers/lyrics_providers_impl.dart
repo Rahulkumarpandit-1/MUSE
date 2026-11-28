@@ -190,3 +190,146 @@ class LyricsOvhProvider implements LyricsProvider {
     }
   }
 }
+
+/// Multilingual synced LRC + plain lyrics provider via NetEase Cloud Music
+/// public search & lyric endpoints (no API key required).
+class NeteaseLyricsProvider implements LyricsProvider {
+  const NeteaseLyricsProvider({required this.httpClient});
+
+  static const String _host = 'music.163.com';
+  static const Duration _cacheTtl = Duration(minutes: 30);
+
+  final MuseHttpClient httpClient;
+
+  @override
+  String get providerName => 'NetEase Music';
+
+  @override
+  LyricsSourceType get sourceType => LyricsSourceType.netease;
+
+  @override
+  Future<LyricsResult?> fetchLyrics(LyricsQuery query) async {
+    final title = query.title.trim();
+    final artist = query.artist.trim();
+    if (title.isEmpty || artist.isEmpty) return null;
+
+    final searchUri = Uri.https(_host, '/api/search/get/web', {
+      's': '$artist $title',
+      'type': '1',
+      'limit': '5',
+    });
+    final searchJson = await httpClient.getJsonMap(
+      searchUri,
+      providerName: providerName,
+      cacheTtl: _cacheTtl,
+    );
+
+    final result = searchJson['result'];
+    if (result is! Map<String, dynamic>) return null;
+    final songs = result['songs'];
+    if (songs is! List || songs.isEmpty) return null;
+
+    String? bestSongId;
+    final lowerTitle = title.toLowerCase();
+    for (final song in songs) {
+      if (song is! Map<String, dynamic>) continue;
+      final id = '${song['id'] ?? ''}'.trim();
+      final name = (song['name'] as String?)?.trim().toLowerCase() ?? '';
+      if (id.isEmpty) continue;
+      bestSongId ??= id;
+      if (name.contains(lowerTitle) || lowerTitle.contains(name)) {
+        bestSongId = id;
+        break;
+      }
+    }
+    if (bestSongId == null) return null;
+
+    final lyricUri = Uri.https(_host, '/api/song/lyric', {
+      'id': bestSongId,
+      'lv': '-1',
+      'kv': '-1',
+      'tv': '-1',
+    });
+    final lyricJson = await httpClient.getJsonMap(
+      lyricUri,
+      providerName: providerName,
+      cacheTtl: _cacheTtl,
+    );
+    final lrcMap = lyricJson['lrc'];
+    final rawLrc = lrcMap is Map<String, dynamic>
+        ? (lrcMap['lyric'] as String?)?.trim()
+        : null;
+    if (rawLrc == null || rawLrc.isEmpty) return null;
+
+    final syncedLines = LyricsResult.parseLrc(rawLrc);
+    if (syncedLines.isNotEmpty) {
+      return LyricsResult(
+        trackTitle: title,
+        artistName: artist,
+        source: sourceType,
+        syncedLyrics: rawLrc,
+        syncedLines: syncedLines,
+        plainLyrics: syncedLines.map((l) => l.text).join('\n'),
+      );
+    }
+
+    return LyricsResult(
+      trackTitle: title,
+      artistName: artist,
+      source: sourceType,
+      plainLyrics: rawLrc,
+    );
+  }
+}
+
+/// Public Lyrist fallback lyrics endpoint (`https://lyrist.vercel.app`)
+/// returning clean plain lyrics for mainstream songs with zero API key.
+class LyristLyricsProvider implements LyricsProvider {
+  const LyristLyricsProvider({required this.httpClient});
+
+  static const String _host = 'lyrist.vercel.app';
+  static const Duration _cacheTtl = Duration(minutes: 30);
+
+  final MuseHttpClient httpClient;
+
+  @override
+  String get providerName => 'Lyrist';
+
+  @override
+  LyricsSourceType get sourceType => LyricsSourceType.lyrist;
+
+  @override
+  Future<LyricsResult?> fetchLyrics(LyricsQuery query) async {
+    final title = query.title.trim();
+    final artist = query.artist.trim();
+    if (title.isEmpty || artist.isEmpty) return null;
+
+    final uri = Uri.https(
+      _host,
+      '/api/${Uri.encodeComponent(title)}/${Uri.encodeComponent(artist)}',
+    );
+
+    try {
+      final json = await httpClient.getJsonMap(
+        uri,
+        providerName: providerName,
+        cacheTtl: _cacheTtl,
+      );
+      final rawLyrics = (json['lyrics'] as String?)?.trim();
+      if (rawLyrics == null || rawLyrics.isEmpty) return null;
+      return LyricsResult(
+        trackTitle: (json['title'] as String?)?.trim().isNotEmpty == true
+            ? (json['title'] as String).trim()
+            : title,
+        artistName: (json['artist'] as String?)?.trim().isNotEmpty == true
+            ? (json['artist'] as String).trim()
+            : artist,
+        source: sourceType,
+        plainLyrics: rawLyrics,
+      );
+    } on ProviderFailure catch (e) {
+      if (e.message.contains('404')) return null;
+      rethrow;
+    }
+  }
+}

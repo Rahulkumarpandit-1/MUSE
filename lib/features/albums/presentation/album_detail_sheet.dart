@@ -6,7 +6,6 @@ import '../../../core/theme/muse_spacing.dart';
 import '../../../data/models/album.dart';
 import '../../../data/models/music_source.dart';
 import '../../../data/models/track.dart';
-import '../../../data/providers/deezer_provider.dart';
 import '../../../data/providers/itunes_provider.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/glass_container.dart';
@@ -56,13 +55,7 @@ class _AlbumDetailSheetState extends ConsumerState<_AlbumDetailSheet> {
     List<Track> loaded = const [];
 
     try {
-      if (album.providerType == MusicProviderType.deezer) {
-        loaded = await DeezerProvider(httpClient: httpClient).fetchAlbumTracks(
-          album.providerAlbumId,
-          albumTitle: album.title,
-          artworkUrl: album.artworkUrl,
-        );
-      } else if (album.providerType == MusicProviderType.itunes) {
+      if (album.providerType == MusicProviderType.itunes) {
         loaded = await ITunesProvider(
           httpClient: httpClient,
         ).fetchAlbumTracks(album.providerAlbumId);
@@ -87,7 +80,11 @@ class _AlbumDetailSheetState extends ConsumerState<_AlbumDetailSheet> {
     final textTheme = Theme.of(context).textTheme;
     final snapshot = ref.watch(libraryControllerProvider).value;
     final isSaved = snapshot?.isAlbumSaved(widget.album.id) ?? false;
-    final playerState = ref.watch(playerProvider);
+    final activeTrackId = ref.watch(
+      playerProvider.select((s) => s.currentItem?.id ?? ''),
+    );
+    final isPlaying = ref.watch(playerProvider.select((s) => s.isPlaying));
+    final likedIds = ref.watch(playerProvider.select((s) => s.likedIds));
     final playerNotifier = ref.read(playerProvider.notifier);
     final dlState = ref.watch(downloadControllerProvider);
 
@@ -101,8 +98,8 @@ class _AlbumDetailSheetState extends ConsumerState<_AlbumDetailSheet> {
           borderRadius: const BorderRadius.vertical(
             top: Radius.circular(MuseSpacing.radiusXl),
           ),
-          blurSigma: 24,
-          fillAlpha: 0.88,
+          enableBlur: false,
+          fillAlpha: 0.94,
           borderColor: Colors.white.withValues(alpha: 0.14),
           child: Column(
             children: [
@@ -258,9 +255,9 @@ class _AlbumDetailSheetState extends ConsumerState<_AlbumDetailSheet> {
                             sourceLabel: '',
                             sourceColor: MuseColors.primary,
                             isPlayable: track.isPlayable,
-                            isActive: playerState.currentItem?.id == track.id,
-                            isPlaying: playerState.isPlaying,
-                            isLiked: playerState.isLiked(track.id),
+                            isActive: activeTrackId == track.id,
+                            isPlaying: isPlaying,
+                            isLiked: likedIds.contains(track.id),
                             isDownloaded: dlState.isDownloaded(track.id),
                             downloadProgress: dlState.progressFor(track.id),
                             onDownload: () =>

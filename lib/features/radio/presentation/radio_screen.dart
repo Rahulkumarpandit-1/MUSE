@@ -62,7 +62,11 @@ class _RadioScreenState extends ConsumerState<RadioScreen> {
     final textTheme = Theme.of(context).textTheme;
     final state = ref.watch(radioControllerProvider);
     final notifier = ref.read(radioControllerProvider.notifier);
-    final playerState = ref.watch(playerProvider);
+    final activeTrackId = ref.watch(
+      playerProvider.select((s) => s.currentItem?.id ?? ''),
+    );
+    final isPlaying = ref.watch(playerProvider.select((s) => s.isPlaying));
+    final likedIds = ref.watch(playerProvider.select((s) => s.likedIds));
     final playerNotifier = ref.read(playerProvider.notifier);
     final libSnapshot =
         ref.watch(libraryControllerProvider).value ?? const LibrarySnapshot();
@@ -310,9 +314,9 @@ class _RadioScreenState extends ConsumerState<RadioScreen> {
                       _RadioMixContent(
                         ref: ref,
                         mix: state.mix!,
-                        activeTrackId: playerState.currentItem?.id ?? '',
-                        isPlaying: playerState.isPlaying,
-                        isLiked: playerState.isLiked,
+                        activeTrackId: activeTrackId,
+                        isPlaying: isPlaying,
+                        isLiked: likedIds.contains,
                         isStationSaved: libSnapshot.isStationSaved,
                         onPlayMixItem: (index) =>
                             notifier.playMix(state.mix!, startIndex: index),
