@@ -3,12 +3,12 @@ import 'package:flutter/material.dart';
 /// Offline / test-safe preview source tags for Home when live feeds haven't
 /// loaded yet. Notice Jamendo is intentionally omitted from main Home UI.
 enum MockSource {
-  deezer('30s Preview', Color(0xFF4CA8E0)),
+  deezer('Song', Color(0xFFE8A948)),
   audius('Audius', Color(0xFFAF6CF5)),
   jamendo('Jamendo', Color(0xFF5BC5A7)),
   radioBrowser('Radio', Color(0xFF6B9AE8)),
   local('Local', Color(0xFFE8A948)),
-  youtube('YouTube', Color(0xFFE86B6B)),
+  youtube('Song', Color(0xFFE8A948)),
   metadataOnly('Metadata Only', Color(0xFF8C8C9E));
 
   const MockSource(this.label, this.accentColor);

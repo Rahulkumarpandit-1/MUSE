@@ -154,6 +154,143 @@ class ITunesProvider implements SearchableMusicProvider {
     return _parseSearchTracks(json['results']);
   }
 
+  /// Fetches keyless global chart tracks (or a specific RSS genre ID such as
+  /// `17` for Dance/Electronic) for discovery & Global Top Songs.
+  Future<List<Track>> fetchRssTopSongs({
+    String country = 'us',
+    int? genreId,
+    int limit = 20,
+  }) async {
+    final genreSegment = genreId != null ? '/genre=$genreId' : '';
+    final uri = Uri.https(
+      _host,
+      '/$country/rss/topsongs/limit=${limit.clamp(1, 50)}$genreSegment/json',
+    );
+    final json = await httpClient.getJsonMap(
+      uri,
+      providerName: displayName,
+      cacheTtl: const Duration(minutes: 30),
+      rateLimiter: _rateLimiter,
+    );
+    return _parseRssTracks(json);
+  }
+
+  /// Looks up a single song's clean 1:1 600×600 cover artwork and album name.
+  Future<({String? artworkUrl, String? albumTitle, String? genre})>
+  lookupSquareArtwork(String title, String artist) async {
+    final query = '$artist $title'.trim();
+    if (query.isEmpty) {
+      return (artworkUrl: null, albumTitle: null, genre: null);
+    }
+    try {
+      final tracks = await searchTracks(query, limit: 3);
+      if (tracks.isEmpty) {
+        return (artworkUrl: null, albumTitle: null, genre: null);
+      }
+      final lowerTitle = title.trim().toLowerCase();
+      final match = tracks.firstWhere(
+        (t) =>
+            t.title.toLowerCase().contains(lowerTitle) ||
+            lowerTitle.contains(t.title.toLowerCase()),
+        orElse: () => tracks.first,
+      );
+      return (
+        artworkUrl: match.artworkUrl,
+        albumTitle: match.albumTitle,
+        genre: match.genres.isNotEmpty ? match.genres.first : null,
+      );
+    } catch (_) {
+      return (artworkUrl: null, albumTitle: null, genre: null);
+    }
+  }
+
+  /// Fetches full discography (artist info, studio albums & songs) for an Artist Profile.
+  Future<({Artist? artist, List<Album> albums, List<Track> songs})>
+  fetchArtistDiscography(String artistName, {String? providerArtistId}) async {
+    final cleanName = artistName.trim();
+    final numericId = providerArtistId?.replaceFirst('it_art_', '').trim();
+
+    if (numericId != null && int.tryParse(numericId) != null) {
+      try {
+        final lookupResults = await Future.wait([
+          httpClient.getJsonMap(
+            Uri.https(_host, '/lookup', {
+              'id': numericId,
+              'entity': 'album',
+              'limit': '25',
+            }),
+            providerName: displayName,
+            cacheTtl: _cacheTtl,
+            rateLimiter: _rateLimiter,
+          ),
+          httpClient.getJsonMap(
+            Uri.https(_host, '/lookup', {
+              'id': numericId,
+              'entity': 'song',
+              'limit': '25',
+            }),
+            providerName: displayName,
+            cacheTtl: _cacheTtl,
+            rateLimiter: _rateLimiter,
+          ),
+        ]);
+        final albums = _parseAlbumEntries(lookupResults[0]['results']);
+        final songs = _parseSearchTracks(lookupResults[1]['results']);
+        final derived = _deriveArtists(songs, albums);
+        if (albums.isNotEmpty || songs.isNotEmpty) {
+          return (
+            artist: derived.isNotEmpty ? derived.first : null,
+            albums: albums,
+            songs: songs,
+          );
+        }
+      } catch (_) {}
+    }
+
+    if (cleanName.isEmpty) {
+      return (artist: null, albums: const <Album>[], songs: const <Track>[]);
+    }
+
+    final results = await Future.wait([
+      _searchAlbums(cleanName, limit: '20'),
+      searchTracks(cleanName, limit: 25),
+    ]);
+    final allAlbums = results[0] as List<Album>;
+    final allSongs = results[1] as List<Track>;
+    final lowerArtist = cleanName.toLowerCase();
+
+    final filteredAlbums = allAlbums
+        .where((a) => a.artistName.toLowerCase().contains(lowerArtist))
+        .toList();
+    final filteredSongs = allSongs
+        .where((s) => s.artistName.toLowerCase().contains(lowerArtist))
+        .toList();
+
+    final albums = filteredAlbums.isNotEmpty ? filteredAlbums : allAlbums;
+    final songs = filteredSongs.isNotEmpty ? filteredSongs : allSongs;
+    final derived = _deriveArtists(songs, albums);
+
+    return (
+      artist: derived.isNotEmpty ? derived.first : null,
+      albums: albums,
+      songs: songs,
+    );
+  }
+
+  /// Looks up all ordered tracks belonging to an iTunes album collection ID.
+  Future<List<Track>> fetchAlbumTracks(String providerAlbumId) async {
+    final cleanId = providerAlbumId.replaceFirst('it_alb_', '').trim();
+    if (cleanId.isEmpty || int.tryParse(cleanId) == null) return const [];
+    final uri = Uri.https(_host, '/lookup', {'id': cleanId, 'entity': 'song'});
+    final json = await httpClient.getJsonMap(
+      uri,
+      providerName: displayName,
+      cacheTtl: _cacheTtl,
+      rateLimiter: _rateLimiter,
+    );
+    return _parseSearchTracks(json['results']);
+  }
+
   Future<List<Album>> _searchAlbums(String q, {required String limit}) async {
     final uri = Uri.https(_host, '/search', {
       'term': q,
@@ -167,12 +304,17 @@ class ITunesProvider implements SearchableMusicProvider {
       cacheTtl: _cacheTtl,
       rateLimiter: _rateLimiter,
     );
-    final raw = json['results'];
+    return _parseAlbumEntries(json['results']);
+  }
+
+  List<Album> _parseAlbumEntries(Object? raw) {
     if (raw is! List) return const [];
 
     final albums = <Album>[];
     for (final item in raw) {
       if (item is! Map<String, dynamic>) continue;
+      final wrapper = item['wrapperType'] as String?;
+      if (wrapper != null && wrapper != 'collection') continue;
       final id = '${item['collectionId'] ?? ''}'.trim();
       final title = _nonEmpty(item['collectionName']);
       if (id.isEmpty || title == null) continue;

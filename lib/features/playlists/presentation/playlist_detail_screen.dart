@@ -360,16 +360,19 @@ class PlaylistDetailScreen extends ConsumerWidget {
                                         style: textTheme.bodySmall,
                                       ),
                                     ),
-                                    const SizedBox(width: MuseSpacing.sm),
-                                    SourceBadge(
-                                      label:
-                                          primary?.providerType.displayName ??
-                                          'Metadata',
-                                      accentColor:
-                                          primary?.providerType.accentColor ??
-                                          MuseColors.tertiary,
-                                      compact: true,
-                                    ),
+                                    if (primary?.providerType !=
+                                        MusicProviderType.youtube) ...[
+                                      const SizedBox(width: MuseSpacing.sm),
+                                      SourceBadge(
+                                        label:
+                                            primary?.providerType.uiLabel ??
+                                            'Metadata',
+                                        accentColor:
+                                            primary?.providerType.accentColor ??
+                                            MuseColors.tertiary,
+                                        compact: true,
+                                      ),
+                                    ],
                                   ],
                                 ),
                                 trailing: Row(

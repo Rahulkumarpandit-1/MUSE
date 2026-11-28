@@ -63,6 +63,9 @@ void main() {
 
     expect(find.text('Quick Discovery'), findsOneWidget);
     expect(find.text('Browse by Category'), findsOneWidget);
+    expect(find.text('Artist Song Stations'), findsOneWidget);
+    // Removed Stations entity filter chip from Search screen.
+    expect(find.widgetWithText(ChoiceChip, 'Stations'), findsNothing);
 
     // Submit query via search TextField.
     await tester.enterText(find.byType(TextField), 'Midnight');

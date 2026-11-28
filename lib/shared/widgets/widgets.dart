@@ -2,6 +2,7 @@
 library;
 
 export 'app_shell.dart';
+export 'glass_container.dart';
 export 'lyrics_sheet.dart';
 export 'media_card.dart';
 export 'muse_artwork.dart';

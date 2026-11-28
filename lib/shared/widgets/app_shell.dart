@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/muse_colors.dart';
 import '../../core/theme/muse_spacing.dart';
+import 'glass_container.dart';
 import 'player_bar.dart';
 
 /// Navigation destinations shared between mobile bottom nav, tablet rail,
@@ -84,7 +85,8 @@ class AppShell extends StatelessWidget {
 
         if (isCompact) {
           return Scaffold(
-            body: navigationShell,
+            backgroundColor: MuseColors.background,
+            body: MuseAmbientBackdrop(child: navigationShell),
             bottomNavigationBar: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -100,34 +102,40 @@ class AppShell extends StatelessWidget {
         }
 
         return Scaffold(
-          body: Column(
-            children: [
-              Expanded(
-                child: Row(
-                  children: [
-                    if (isExpanded)
-                      _DesktopSidebar(
-                        selectedIndex: navigationShell.currentIndex,
-                        isSettingsSelected: isSettingsActive,
-                        onDestinationSelected: (i) =>
-                            _onDestinationSelected(context, i),
-                        onSettingsTap: () => _openSettings(context),
-                      )
-                    else
-                      _MediumNavRail(
-                        selectedIndex: navigationShell.currentIndex,
-                        isSettingsSelected: isSettingsActive,
-                        onDestinationSelected: (i) =>
-                            _onDestinationSelected(context, i),
-                        onSettingsTap: () => _openSettings(context),
+          backgroundColor: MuseColors.background,
+          body: MuseAmbientBackdrop(
+            child: Column(
+              children: [
+                Expanded(
+                  child: Row(
+                    children: [
+                      if (isExpanded)
+                        _DesktopSidebar(
+                          selectedIndex: navigationShell.currentIndex,
+                          isSettingsSelected: isSettingsActive,
+                          onDestinationSelected: (i) =>
+                              _onDestinationSelected(context, i),
+                          onSettingsTap: () => _openSettings(context),
+                        )
+                      else
+                        _MediumNavRail(
+                          selectedIndex: navigationShell.currentIndex,
+                          isSettingsSelected: isSettingsActive,
+                          onDestinationSelected: (i) =>
+                              _onDestinationSelected(context, i),
+                          onSettingsTap: () => _openSettings(context),
+                        ),
+                      Container(
+                        width: 1,
+                        color: Colors.white.withValues(alpha: 0.06),
                       ),
-                    const VerticalDivider(width: 1, thickness: 1),
-                    Expanded(child: navigationShell),
-                  ],
+                      Expanded(child: navigationShell),
+                    ],
+                  ),
                 ),
-              ),
-              const MusePlayerBar(isCompact: false),
-            ],
+                const MusePlayerBar(isCompact: false),
+              ],
+            ),
           ),
         );
       },
@@ -147,9 +155,15 @@ class _MuseBrandEmblem extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: MuseColors.primaryGradient,
         shape: BoxShape.circle,
+        boxShadow: [
+          BoxShadow(
+            color: MuseColors.primary.withValues(alpha: 0.35),
+            blurRadius: 14,
+          ),
+        ],
       ),
       child: Icon(
         Icons.music_note_rounded,
@@ -177,9 +191,12 @@ class _MediumNavRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return GlassContainer(
       width: MuseSpacing.sidebarCollapsedWidth,
-      color: MuseColors.surface,
+      borderRadius: BorderRadius.zero,
+      blurSigma: 20,
+      fillAlpha: 0.55,
+      borderColor: Colors.transparent,
       padding: const EdgeInsets.symmetric(vertical: MuseSpacing.lg),
       child: Column(
         children: [
@@ -256,13 +273,15 @@ class _DesktopSidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
-    return Container(
+    return GlassContainer(
       width: MuseSpacing.sidebarWidth,
-      color: MuseColors.surface,
+      borderRadius: BorderRadius.zero,
+      blurSigma: 20,
+      fillAlpha: 0.55,
+      borderColor: Colors.transparent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // ── Brand header ───────────────────────────────
           Padding(
             padding: const EdgeInsets.fromLTRB(
               MuseSpacing.xl,
@@ -286,7 +305,6 @@ class _DesktopSidebar extends StatelessWidget {
             ),
           ),
 
-          // ── Primary navigation ─────────────────────────
           ...List.generate(_destinations.length, (i) {
             final dest = _destinations[i];
             final selected = !isSettingsSelected && i == selectedIndex;
@@ -341,7 +359,6 @@ class _DesktopSidebar extends StatelessWidget {
 
           const Spacer(),
 
-          // ── Settings & version footer ──────────────────
           _SidebarItem(
             icon: isSettingsSelected
                 ? Icons.settings_rounded
@@ -358,7 +375,7 @@ class _DesktopSidebar extends StatelessWidget {
               MuseSpacing.md,
             ),
             child: Text(
-              'MUSE v${AppStrings.appVersion} · Phase 5',
+              'MUSE v${AppStrings.appVersion}',
               style: textTheme.bodySmall?.copyWith(
                 color: MuseColors.textDisabled,
               ),
@@ -393,7 +410,7 @@ class _SidebarItemState extends State<_SidebarItem> {
   @override
   Widget build(BuildContext context) {
     final color = widget.selected
-        ? MuseColors.primary
+        ? MuseColors.primaryLight
         : _hovered
         ? MuseColors.textPrimary
         : MuseColors.textSecondary;
@@ -416,11 +433,17 @@ class _SidebarItemState extends State<_SidebarItem> {
           ),
           decoration: BoxDecoration(
             color: widget.selected
-                ? MuseColors.primaryContainer
+                ? MuseColors.primary.withValues(alpha: 0.16)
                 : _hovered
-                ? MuseColors.surfaceVariant
+                ? Colors.white.withValues(alpha: 0.06)
                 : Colors.transparent,
             borderRadius: MuseSpacing.borderRadiusMd,
+            border: widget.selected
+                ? Border.all(
+                    color: MuseColors.primary.withValues(alpha: 0.35),
+                    width: 1,
+                  )
+                : null,
           ),
           child: Row(
             children: [
@@ -448,7 +471,7 @@ class _SidebarItemState extends State<_SidebarItem> {
   }
 }
 
-// ── Mobile bottom navigation ───────────────────────────────────────────
+// ── Mobile frosted glass bottom navigation ─────────────────────────────
 
 class _MobileBottomNav extends StatelessWidget {
   const _MobileBottomNav({
@@ -461,13 +484,11 @@ class _MobileBottomNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: MuseColors.surface,
-        border: Border(
-          top: BorderSide(color: MuseColors.borderSubtle, width: 0.5),
-        ),
-      ),
+    return GlassContainer(
+      borderRadius: BorderRadius.zero,
+      blurSigma: 22,
+      fillAlpha: 0.72,
+      borderColor: Colors.white.withValues(alpha: 0.08),
       child: SafeArea(
         top: false,
         child: SizedBox(
@@ -507,18 +528,28 @@ class _MobileNavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? MuseColors.primary : MuseColors.textTertiary;
+    final color = selected ? MuseColors.primaryLight : MuseColors.textTertiary;
 
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: SizedBox(
-        width: 64,
+        width: 68,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(icon, color: color, size: 24),
-            const SizedBox(height: MuseSpacing.xs),
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              decoration: BoxDecoration(
+                color: selected
+                    ? MuseColors.primary.withValues(alpha: 0.16)
+                    : Colors.transparent,
+                borderRadius: MuseSpacing.borderRadiusRound,
+              ),
+              child: Icon(icon, color: color, size: 22),
+            ),
+            const SizedBox(height: 2),
             Text(
               label,
               style: TextStyle(

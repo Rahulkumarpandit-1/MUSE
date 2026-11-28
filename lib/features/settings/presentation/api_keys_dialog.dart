@@ -71,11 +71,8 @@ class _ApiKeysDialogBodyState extends State<_ApiKeysDialogBody> {
   bool _showYoutubeKey = false;
   bool _showJamendoKey = false;
 
-  Future<void> _openGoogleCloudConsole() async {
-    final uri = Uri.https(
-      'console.cloud.google.com',
-      '/apis/library/youtube.googleapis.com',
-    );
+  Future<void> _openGoogleCloudPath(String path) async {
+    final uri = Uri.https('console.cloud.google.com', path);
     await launchUrl(uri, mode: LaunchMode.externalApplication);
   }
 
@@ -84,8 +81,8 @@ class _ApiKeysDialogBodyState extends State<_ApiKeysDialogBody> {
     final textTheme = Theme.of(context).textTheme;
 
     return AlertDialog(
-      backgroundColor: MuseColors.surface,
-      title: const Text('YouTube & Provider API Keys'),
+      backgroundColor: MuseColors.surfaceElevated,
+      title: const Text('Song Stream API Keys'),
       content: SingleChildScrollView(
         child: SizedBox(
           width: 440,
@@ -104,24 +101,38 @@ class _ApiKeysDialogBodyState extends State<_ApiKeysDialogBody> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Optional — iTunes, Radio & Cover Art work with NO key!',
+                      'Cloud Music API Credentials',
                       style: textTheme.labelLarge?.copyWith(
                         color: MuseColors.primaryLight,
                       ),
                     ),
                     const SizedBox(height: MuseSpacing.xs),
                     Text(
-                      'You only need a YouTube key for full-length official music videos.\n'
-                      '1. In Google Cloud Console, enable "YouTube Data API v3" (takes 1 click).\n'
-                      '2. Open ≡ Menu → APIs & Services → Credentials → Create Credentials → API key.\n'
-                      '3. Copy the generated AIza... string and paste it below.',
+                      'Keys are stored locally on your device only:\n'
+                      '1. Open Enable API in Google Cloud and confirm the Data API v3 is Enabled.\n'
+                      '2. Tap Get / Create Key → "+ CREATE CREDENTIALS" → "API key".\n'
+                      '3. Copy the AIza... key and paste it below.',
                       style: textTheme.bodySmall,
                     ),
                     const SizedBox(height: MuseSpacing.sm),
-                    TextButton.icon(
-                      onPressed: _openGoogleCloudConsole,
-                      icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                      label: const Text('Open Google Cloud Console'),
+                    Wrap(
+                      spacing: MuseSpacing.sm,
+                      runSpacing: MuseSpacing.xs,
+                      children: [
+                        OutlinedButton.icon(
+                          onPressed: () => _openGoogleCloudPath(
+                            '/apis/library/youtube.googleapis.com',
+                          ),
+                          icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                          label: const Text('1. Enable API'),
+                        ),
+                        ElevatedButton.icon(
+                          onPressed: () =>
+                              _openGoogleCloudPath('/apis/credentials'),
+                          icon: const Icon(Icons.vpn_key_outlined, size: 15),
+                          label: const Text('2. Get / Create Key'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -132,10 +143,10 @@ class _ApiKeysDialogBodyState extends State<_ApiKeysDialogBody> {
                 enabled: !widget.currentConfig.youtubeFromEnv,
                 obscureText: !_showYoutubeKey,
                 decoration: InputDecoration(
-                  labelText: 'YouTube Data API v3 Key',
+                  labelText: 'Music Data API v3 Key',
                   hintText: widget.currentConfig.youtubeFromEnv
                       ? 'Provided via --dart-define'
-                      : 'Paste AIza... key (unlocks full songs)',
+                      : 'Paste AIza... key for full songs',
                   suffixIcon: IconButton(
                     onPressed: () =>
                         setState(() => _showYoutubeKey = !_showYoutubeKey),
@@ -154,7 +165,7 @@ class _ApiKeysDialogBodyState extends State<_ApiKeysDialogBody> {
                 enabled: !widget.currentConfig.jamendoFromEnv,
                 obscureText: !_showJamendoKey,
                 decoration: InputDecoration(
-                  labelText: 'Jamendo Client ID (Indie & CC section)',
+                  labelText: 'Indie Archive Client ID (Optional)',
                   hintText: widget.currentConfig.jamendoFromEnv
                       ? 'Provided via --dart-define'
                       : 'Optional client_id for /library/indie',
@@ -172,7 +183,7 @@ class _ApiKeysDialogBodyState extends State<_ApiKeysDialogBody> {
               ),
               const SizedBox(height: MuseSpacing.sm),
               Text(
-                'Stored locally on your device only. Apple iTunes 30s Previews, Radio & Cover Art work with no key.',
+                'Stored locally on your device only. Live Radio, Local Music & Lyrics require no key.',
                 style: textTheme.bodySmall?.copyWith(
                   color: MuseColors.textTertiary,
                 ),

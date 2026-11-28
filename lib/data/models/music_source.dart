@@ -54,7 +54,7 @@ enum PlaybackAvailability {
   directAudio(label: 'Playable'),
 
   /// Official embedded player only (e.g. YouTube IFrame Player).
-  embeddedPlayer(label: 'YouTube Player'),
+  embeddedPlayer(label: 'Full Song'),
 
   /// Rich metadata only (e.g. MusicBrainz release) — no playback stream.
   metadataOnly(label: 'Metadata Only'),
@@ -176,4 +176,22 @@ class TrackSource {
     supportsBackgroundPlayback,
     isPreviewClip,
   );
+}
+
+/// Song-centric UI labels for [MusicProviderType] so track cards, mini-player,
+/// and Now Playing present clean music vocabulary without platform clutter.
+extension MusicProviderUiX on MusicProviderType {
+  String get uiLabel => switch (this) {
+    MusicProviderType.youtube => 'Song',
+    MusicProviderType.radioBrowser => 'Radio',
+    MusicProviderType.local => 'Local',
+    _ => displayName,
+  };
+
+  IconData get uiIcon => switch (this) {
+    MusicProviderType.youtube => Icons.music_note_rounded,
+    MusicProviderType.radioBrowser => Icons.radio_rounded,
+    MusicProviderType.local => Icons.folder_rounded,
+    _ => Icons.music_note_rounded,
+  };
 }

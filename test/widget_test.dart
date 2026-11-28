@@ -44,7 +44,7 @@ void main() {
 
       // Home tab renders without desktop sidebar; mini-player is hidden until playing.
       expect(find.text('MUSE'), findsNothing);
-      expect(find.text('Optional: Unlock full YouTube songs'), findsOneWidget);
+      expect(find.text('Connect Song Search API Key'), findsOneWidget);
 
       // Tap a playable Quick Pick to start playback and reveal mobile mini-player.
       await tester.tap(find.text('Global Pop Hits').first);
@@ -71,12 +71,12 @@ void main() {
       expect(find.text('Browse by Category'), findsOneWidget);
 
       // Switch to Radio.
-      await tester.tap(find.text('Radio'));
+      await tester.tap(find.text('Radio').last);
       await tester.pumpAndSettle();
       expect(find.text('Discover Radio'), findsOneWidget);
 
       // Switch to Library.
-      await tester.tap(find.text('Library'));
+      await tester.tap(find.text('Library').last);
       await tester.pumpAndSettle();
       expect(find.text('Your Library'), findsOneWidget);
     },
@@ -100,7 +100,7 @@ void main() {
 
       await tester.tap(find.byTooltip('Settings').first);
       await tester.pumpAndSettle();
-      expect(find.text('Music Providers (Phase 4 Live)'), findsOneWidget);
+      expect(find.text('Active Music Sources'), findsOneWidget);
     },
   );
 
@@ -115,8 +115,28 @@ void main() {
     // Desktop sidebar and idle player bar render cleanly.
     expect(find.text('MUSE'), findsOneWidget);
     expect(find.text('Nothing playing'), findsOneWidget);
+    expect(find.text('Play Something'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Recently Played'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Recently Played'), findsOneWidget);
-    expect(find.text('Personalized Mixes'), findsNWidgets(2));
+
+    await tester.scrollUntilVisible(
+      find.text('English Pop Mix'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Personalized Mixes'), findsAtLeastNWidgets(2));
+
+    // Scroll back up to genre filter chips before toggling filter.
+    await tester.scrollUntilVisible(
+      find.widgetWithText(ChoiceChip, 'R&B'),
+      -250,
+      scrollable: find.byType(Scrollable).first,
+    );
 
     // Selecting a Home filter chip updates the visible tracks.
     await tester.tap(find.widgetWithText(ChoiceChip, 'R&B'));
@@ -153,7 +173,7 @@ void main() {
     // Navigate to Settings via sidebar.
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Music Providers (Phase 4 Live)'), findsOneWidget);
+    expect(find.text('Active Music Sources'), findsOneWidget);
 
     // Navigate to Library via sidebar.
     await tester.tap(find.text('Library'));

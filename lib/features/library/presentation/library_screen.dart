@@ -10,6 +10,7 @@ import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/lyrics_sheet.dart';
 import '../../../shared/widgets/muse_artwork.dart';
 import '../../../shared/widgets/track_list_tile.dart';
+import '../../downloads/presentation/download_controller.dart';
 import '../../player/domain/playback_models.dart';
 import '../../player/presentation/player_controller.dart';
 import '../../playlists/presentation/playlist_dialogs.dart';
@@ -86,6 +87,7 @@ class LibraryScreen extends ConsumerWidget {
     final localTracks = localTracksAsync.value ?? const <LocalTrackRecord>[];
     final snapshot =
         ref.watch(libraryControllerProvider).value ?? const LibrarySnapshot();
+    final downloadState = ref.watch(downloadControllerProvider);
     final playerState = ref.watch(playerProvider);
     final playerNotifier = ref.read(playerProvider.notifier);
 
@@ -94,13 +96,14 @@ class LibraryScreen extends ConsumerWidget {
         : playerState.likedIds.length;
 
     return Scaffold(
-      backgroundColor: MuseColors.background,
+      backgroundColor: Colors.transparent,
       body: CustomScrollView(
         slivers: [
           SliverAppBar(
             floating: true,
             snap: true,
-            backgroundColor: MuseColors.background,
+            backgroundColor: Colors.transparent,
+            surfaceTintColor: Colors.transparent,
             toolbarHeight: MuseSpacing.appBarHeight,
             title: Text('Your Library', style: textTheme.headlineMedium),
             actions: [
@@ -171,6 +174,16 @@ class LibraryScreen extends ConsumerWidget {
                       ? 'Bookmark stations for 1-tap tuning'
                       : '${snapshot.savedStations.length} station(s) saved',
                   onTap: () => context.push(RoutePaths.libraryStations),
+                ),
+                _LibrarySection(
+                  icon: Icons.download_for_offline_rounded,
+                  label: 'Offline Downloads',
+                  count: downloadState.records.length,
+                  color: MuseColors.secondary,
+                  subtitle: downloadState.records.isEmpty
+                      ? 'Save direct tracks or import audio for offline play'
+                      : '${downloadState.records.length} offline song(s) ready',
+                  onTap: () => context.push(RoutePaths.libraryDownloads),
                 ),
                 _LibrarySection(
                   icon: Icons.folder_rounded,
@@ -530,7 +543,7 @@ class _EmptyPlaylistsHint extends StatelessWidget {
           ),
           const SizedBox(height: MuseSpacing.xs),
           Text(
-            'Create custom playlists to organize Jamendo, Radio, YouTube, and local tracks.',
+            'Create custom playlists to organize your favorite songs, radio stations, and local tracks.',
             style: Theme.of(context).textTheme.bodySmall,
             textAlign: TextAlign.center,
           ),

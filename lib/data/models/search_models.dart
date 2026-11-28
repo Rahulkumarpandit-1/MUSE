@@ -18,6 +18,15 @@ enum SearchEntityType {
   const SearchEntityType(this.label);
 
   final String label;
+
+  /// Filter chips surfaced in the main Search UI (live Radio stations live on
+  /// their own dedicated Radio tab).
+  static const List<SearchEntityType> searchUiFilters = [
+    all,
+    tracks,
+    artists,
+    albums,
+  ];
 }
 
 /// Parameters passed to [SearchableMusicProvider]s and [UnifiedSearchRepository].

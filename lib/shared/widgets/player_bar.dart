@@ -8,15 +8,15 @@ import '../../core/theme/muse_spacing.dart';
 import '../../features/player/domain/playback_models.dart';
 import '../../features/player/presentation/player_controller.dart';
 import '../../features/player/presentation/queue_sheet.dart';
+import 'glass_container.dart';
 import 'lyrics_sheet.dart';
 import 'muse_artwork.dart';
 import 'source_badge.dart';
 
-/// Persistent playback bar driven by [playerProvider].
+/// Persistent frosted-glass playback bar driven by [playerProvider].
 ///
-/// Renders as a compact mobile mini-player below [MuseSpacing.compactBreakpoint]
-/// (hidden when the queue is empty) and as a full desktop player bar at or
-/// above it. Tapping opens the full-screen [NowPlayingScreen].
+/// Renders as a floating glass mini-player below [MuseSpacing.compactBreakpoint]
+/// (hidden when the queue is empty) and as a wide frosted dock at or above it.
 class MusePlayerBar extends ConsumerWidget {
   const MusePlayerBar({required this.isCompact, super.key});
 
@@ -46,7 +46,7 @@ class MusePlayerBar extends ConsumerWidget {
   }
 }
 
-// ── Mobile compact mini-player ─────────────────────────────────────────
+// ── Floating Glass Mobile Mini-Player ──────────────────────────────────
 
 class _MobileMiniPlayer extends StatelessWidget {
   const _MobileMiniPlayer({
@@ -67,121 +67,122 @@ class _MobileMiniPlayer extends StatelessWidget {
 
     return GestureDetector(
       onTap: onOpenNowPlaying,
-      child: Container(
+      child: GlassContainer(
         margin: const EdgeInsets.fromLTRB(
           MuseSpacing.sm,
           0,
           MuseSpacing.sm,
           MuseSpacing.xs,
         ),
-        decoration: BoxDecoration(
-          color: MuseColors.surfaceElevated,
-          borderRadius: MuseSpacing.borderRadiusMd,
-          border: Border.all(color: MuseColors.border, width: 0.8),
-        ),
-        child: ClipRRect(
-          borderRadius: MuseSpacing.borderRadiusMd,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                height: MuseSpacing.miniPlayerHeight - 2,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: MuseSpacing.md,
-                  ),
-                  child: Row(
-                    children: [
-                      MuseArtwork(
-                        size: 42,
-                        accentColor: item.accentColor,
-                        imageUrl: item.artworkUrl,
-                        fallbackIcon: item.fallbackIcon,
-                        borderRadius: MuseSpacing.borderRadiusSm,
+        borderRadius: MuseSpacing.borderRadiusLg,
+        blurSigma: 20,
+        fillAlpha: 0.72,
+        tintColor: Color.lerp(const Color(0xFF14141A), item.accentColor, 0.14),
+        borderColor: Colors.white.withValues(alpha: 0.14),
+        glowColor: item.accentColor,
+        glowBlur: 18,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: MuseSpacing.miniPlayerHeight - 4,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: MuseSpacing.md),
+                child: Row(
+                  children: [
+                    MuseArtwork(
+                      size: 44,
+                      accentColor: item.accentColor,
+                      imageUrl: item.artworkUrl,
+                      fallbackIcon: item.fallbackIcon,
+                      borderRadius: MuseSpacing.borderRadiusSm,
+                    ),
+                    const SizedBox(width: MuseSpacing.md),
+                    Expanded(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.title,
+                            style: textTheme.titleSmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            item.uiBadgeLabel.isNotEmpty
+                                ? '${item.artist} · ${item.uiBadgeLabel}'
+                                : item.artist,
+                            style: textTheme.bodySmall,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: MuseSpacing.md),
-                      Expanded(
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              item.title,
-                              style: textTheme.titleSmall,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 1),
-                            Text(
-                              '${item.artist} · ${item.providerType.displayName}',
-                              style: textTheme.bodySmall,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
-                        ),
+                    ),
+                    IconButton(
+                      onPressed: () => notifier.toggleLike(item.id),
+                      icon: Icon(
+                        isLiked
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        size: 20,
+                        color: isLiked
+                            ? MuseColors.error
+                            : MuseColors.textSecondary,
                       ),
-                      IconButton(
-                        onPressed: () => notifier.toggleLike(item.id),
-                        icon: Icon(
-                          isLiked
-                              ? Icons.favorite_rounded
-                              : Icons.favorite_border_rounded,
-                          size: 20,
-                          color: isLiked
-                              ? MuseColors.error
-                              : MuseColors.textSecondary,
-                        ),
-                        tooltip: isLiked ? 'Unlike' : 'Like',
-                      ),
-                      IconButton(
-                        onPressed: state.isLoadingOrBuffering
-                            ? null
-                            : notifier.togglePlayPause,
-                        icon: state.isLoadingOrBuffering
-                            ? const SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Icon(
-                                state.isPlaying
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                size: 26,
-                                color: MuseColors.textPrimary,
+                      tooltip: isLiked ? 'Unlike' : 'Like',
+                    ),
+                    IconButton(
+                      onPressed: item.isPlayable && !state.isLoadingOrBuffering
+                          ? notifier.togglePlayPause
+                          : null,
+                      icon: state.isLoadingOrBuffering
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: MuseColors.primary,
                               ),
-                        tooltip: state.isPlaying ? 'Pause' : 'Play',
-                      ),
-                    ],
-                  ),
+                            )
+                          : Icon(
+                              state.isPlaying
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              size: 28,
+                              color: item.isPlayable
+                                  ? MuseColors.primaryLight
+                                  : MuseColors.textDisabled,
+                            ),
+                      tooltip: state.isPlaying ? 'Pause' : 'Play',
+                    ),
+                  ],
                 ),
               ),
-              LinearProgressIndicator(
-                value: item.isLiveStream
-                    ? null
-                    : item.isPlayable
-                    ? state.progress
-                    : 0,
-                minHeight: 2,
-                backgroundColor: MuseColors.surfaceHighlight,
-                valueColor: AlwaysStoppedAnimation<Color>(
-                  item.isPlayable
-                      ? MuseColors.primary
-                      : MuseColors.textTertiary,
+            ),
+            if (!item.isLiveStream)
+              ClipRRect(
+                borderRadius: const BorderRadius.only(
+                  bottomLeft: Radius.circular(MuseSpacing.radiusLg),
+                  bottomRight: Radius.circular(MuseSpacing.radiusLg),
+                ),
+                child: LinearProgressIndicator(
+                  value: state.progress,
+                  minHeight: 2.5,
+                  backgroundColor: Colors.white.withValues(alpha: 0.08),
+                  valueColor: AlwaysStoppedAnimation<Color>(item.accentColor),
                 ),
               ),
-            ],
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-// ── Desktop / tablet persistent bottom bar ─────────────────────────────
+// ── Desktop / Tablet Frosted Dock Player Bar ───────────────────────────
 
 class _DesktopPlayerBar extends StatelessWidget {
   const _DesktopPlayerBar({
@@ -210,17 +211,16 @@ class _DesktopPlayerBar extends StatelessWidget {
         item != null &&
         !item.isLiveStream &&
         state.duration > Duration.zero &&
-        state.activeBackend == ActivePlayerBackend.directAudio;
+        (state.activeBackend == ActivePlayerBackend.directAudio ||
+            state.activeBackend == ActivePlayerBackend.youtubeEmbedded);
 
-    return Container(
-      height: 80,
+    return GlassContainer(
+      height: 82,
+      borderRadius: BorderRadius.zero,
+      blurSigma: 22,
+      fillAlpha: 0.72,
+      borderColor: Colors.white.withValues(alpha: 0.09),
       padding: const EdgeInsets.symmetric(horizontal: MuseSpacing.lg),
-      decoration: const BoxDecoration(
-        color: MuseColors.surface,
-        border: Border(
-          top: BorderSide(color: MuseColors.borderSubtle, width: 1),
-        ),
-      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final showVolumeSlider =
@@ -237,8 +237,8 @@ class _DesktopPlayerBar extends StatelessWidget {
                           Container(
                             width: 48,
                             height: 48,
-                            decoration: const BoxDecoration(
-                              color: MuseColors.surfaceVariant,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.06),
                               borderRadius: MuseSpacing.borderRadiusSm,
                             ),
                             child: const Icon(
@@ -261,7 +261,7 @@ class _DesktopPlayerBar extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 Text(
-                                  'Select any track or station',
+                                  'Select any song or live station',
                                   style: textTheme.bodySmall,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -356,18 +356,34 @@ class _DesktopPlayerBar extends StatelessWidget {
                         ),
                         const SizedBox(width: MuseSpacing.xs),
                         Material(
-                          color: item != null && item.isPlayable
-                              ? MuseColors.primary
-                              : MuseColors.surfaceHighlight,
-                          shape: const CircleBorder(),
+                          color: Colors.transparent,
                           child: InkWell(
                             customBorder: const CircleBorder(),
                             onTap: item == null || state.isLoadingOrBuffering
                                 ? null
                                 : notifier.togglePlayPause,
-                            child: SizedBox(
-                              width: 34,
-                              height: 34,
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                gradient: item != null && item.isPlayable
+                                    ? MuseColors.primaryGradient
+                                    : null,
+                                color: item != null && item.isPlayable
+                                    ? null
+                                    : MuseColors.surfaceHighlight,
+                                shape: BoxShape.circle,
+                                boxShadow: item != null && item.isPlayable
+                                    ? [
+                                        BoxShadow(
+                                          color: MuseColors.primary.withValues(
+                                            alpha: 0.35,
+                                          ),
+                                          blurRadius: 12,
+                                        ),
+                                      ]
+                                    : null,
+                              ),
                               child: Center(
                                 child: state.isLoadingOrBuffering
                                     ? const SizedBox(
@@ -393,7 +409,13 @@ class _DesktopPlayerBar extends StatelessWidget {
                         ),
                         const SizedBox(width: MuseSpacing.xs),
                         IconButton(
-                          onPressed: state.hasNext ? notifier.skipToNext : null,
+                          onPressed:
+                              (state.hasNext ||
+                                  (state.infiniteQueueEnabled &&
+                                      item != null &&
+                                      !item.isLiveStream))
+                              ? notifier.skipToNext
+                              : null,
                           iconSize: 22,
                           visualDensity: VisualDensity.compact,
                           color: MuseColors.textSecondary,
@@ -489,16 +511,16 @@ class _DesktopPlayerBar extends StatelessWidget {
                 ),
               ),
 
-              // ── Source, queue, lyrics & volume (right) ──
+              // ── Source, infinite queue, lyrics & volume (right) ──
               Expanded(
                 flex: 3,
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.end,
                   children: [
-                    if (item != null)
+                    if (item != null && item.showBadge)
                       SourceBadge(
-                        label: item.displaySourceLabel,
-                        accentColor: item.providerType.accentColor,
+                        label: item.uiBadgeLabel,
+                        accentColor: item.accentColor,
                         compact: true,
                       ),
                     if (showVolumeSlider) ...[
@@ -518,6 +540,17 @@ class _DesktopPlayerBar extends StatelessWidget {
                         ),
                       ),
                     ],
+                    IconButton(
+                      onPressed: notifier.toggleInfiniteQueue,
+                      visualDensity: VisualDensity.compact,
+                      color: state.infiniteQueueEnabled
+                          ? MuseColors.primaryLight
+                          : MuseColors.textTertiary,
+                      icon: const Icon(Icons.all_inclusive_rounded, size: 18),
+                      tooltip: state.infiniteQueueEnabled
+                          ? 'Infinite Queue On'
+                          : 'Infinite Queue Off',
+                    ),
                     IconButton(
                       onPressed: item == null
                           ? null

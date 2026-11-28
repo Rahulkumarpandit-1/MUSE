@@ -1,35 +1,50 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/config/app_config.dart';
 import '../../../core/errors/app_failure.dart';
 import '../../../data/models/album.dart';
 import '../../../data/models/artist.dart';
+import '../../../data/models/music_source.dart';
 import '../../../data/models/radio_station.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
-import '../../../data/providers/deezer_provider.dart';
 import '../../../data/providers/itunes_provider.dart';
 import '../../../data/providers/radio_browser_provider.dart';
 import '../../../data/providers/youtube_provider.dart';
 import '../../../shared/state/app_providers.dart';
 import '../data/mock_home_data.dart';
 
-/// Controls whether Home automatically queries live singer charts on startup.
+/// Controls whether Home automatically queries live song feeds on startup.
 /// Disabled by default inside `flutter test` unless explicitly overridden.
 final homeAutoLoadProvider = Provider<bool>((ref) {
   return !kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST');
 });
 
-final appleItunesProvider = Provider<ITunesProvider>((ref) {
-  return ITunesProvider(httpClient: ref.watch(museHttpClientProvider));
-});
-
-final deezerProvider = Provider<DeezerProvider>((ref) {
-  return DeezerProvider(httpClient: ref.watch(museHttpClientProvider));
-});
+/// Keyless Global Top Songs + Electro Hits feed (0 Music API quota, instant RSS
+/// charts) powering Global Top Songs on Search & Home Play Something / Electro.
+final globalTopSongsProvider =
+    FutureProvider<({List<Track> topSongs, List<Track> electroSongs})>((
+      ref,
+    ) async {
+      if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
+        return (topSongs: const <Track>[], electroSongs: const <Track>[]);
+      }
+      final itunes = ITunesProvider(
+        httpClient: ref.read(museHttpClientProvider),
+      );
+      final results = await Future.wait([
+        itunes.fetchRssTopSongs(limit: 20).catchError((_) => const <Track>[]),
+        itunes
+            .fetchRssTopSongs(genreId: 17, limit: 12)
+            .catchError((_) => const <Track>[]),
+      ]);
+      return (topSongs: results[0], electroSongs: results[1]);
+    });
 
 @immutable
 class HomeDiscoveryState {
@@ -75,14 +90,13 @@ class HomeDiscoveryState {
   }
 }
 
-/// Fetches Global English Pop & R&B singer discovery for Home strictly from
-/// mainstream singer sources: Apple iTunes (free, global charts + 30s previews
-/// + 600×600 artwork), Deezer (regional backup), and optional YouTube
-/// (full-length official songs when API key is configured).
-///
-/// Intentionally excludes indie/non-mainstream catalogs (Jamendo, Audius) from
-/// main Home & Search discovery.
+/// Fetches full-length song discovery for Home exclusively via the user's
+/// configured Music API key (YouTube Data API v3), keeping search focused on
+/// official songs and deriving popular artists & releases from those results.
 class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
+  static const String _cachePrefix = 'muse_home_cache_v1_';
+  static const Duration _diskCacheTtl = Duration(minutes: 45);
+
   bool _disposed = false;
   int _seq = 0;
 
@@ -92,10 +106,10 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
     ref.onDispose(() => _disposed = true);
 
     ref.listen<AsyncValue<MuseConfig>>(museConfigProvider, (prev, next) {
-      final prevYt = prev?.value?.youtubeApiKey ?? '';
-      final nextYt = next.value?.youtubeApiKey ?? '';
-      if (prevYt != nextYt && ref.read(homeAutoLoadProvider)) {
-        loadForFilter('All');
+      final prevKey = prev?.value?.youtubeApiKey ?? '';
+      final nextKey = next.value?.youtubeApiKey ?? '';
+      if (prevKey != nextKey && ref.read(homeAutoLoadProvider)) {
+        loadForFilter('All', forceRefresh: true);
       }
     });
 
@@ -106,135 +120,242 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
     return const HomeDiscoveryState();
   }
 
-  Future<void> loadForFilter(String filter) async {
+  Future<void> loadForFilter(String filter, {bool forceRefresh = false}) async {
     final requestId = ++_seq;
+    if (!forceRefresh && ref.read(homeAutoLoadProvider)) {
+      final cached = await _readCachedHome(filter);
+      if (_disposed || requestId != _seq) return;
+      if (cached != null) {
+        state = cached;
+        return;
+      }
+    }
+
     state = state.copyWith(
       isLoading: true,
       clearError: true,
       clearYoutubeWarning: true,
     );
 
-    final itunes = ref.read(appleItunesProvider);
-    final deezer = ref.read(deezerProvider);
     final config = ref.read(museConfigProvider).value ?? const MuseConfig();
+    if (!config.hasYoutubeKey) {
+      if (_disposed || requestId != _seq) return;
+      state = const HomeDiscoveryState(isLoading: false);
+      return;
+    }
 
-    var ytTracks = const <Track>[];
-    var itunesTracks = const <Track>[];
-    var itunesArtists = const <Artist>[];
-    var itunesAlbums = const <Album>[];
-    var deezerTracks = const <Track>[];
-    var deezerArtists = const <Artist>[];
-    var deezerAlbums = const <Album>[];
-    String? ytWarning;
+    var songs = const <Track>[];
+    var artists = const <Artist>[];
+    String? warning;
 
     try {
-      await Future.wait([
-        () async {
-          if (!config.hasYoutubeKey) return;
-          try {
-            final yt = YouTubeProvider(
-              httpClient: ref.read(museHttpClientProvider),
-              apiKey: config.youtubeApiKey,
-            );
-            final q = filter == 'All'
-                ? 'Top English Pop R&B official audio'
-                : 'Best $filter English songs official audio';
-            final outcome = await yt.search(
-              SearchQuery(
-                text: q,
-                entityType: SearchEntityType.tracks,
-                limitPerProvider: 8,
-              ),
-            );
-            ytTracks = outcome.tracks;
-          } on AppFailure catch (e) {
-            ytWarning = e.message;
-          } catch (_) {
-            ytWarning = 'YouTube search failed for this API key.';
-          }
-        }(),
-        () async {
-          try {
-            final charts = await itunes.fetchCharts(
-              genreFilter: filter,
-              limit: 14,
-            );
-            itunesTracks = charts.tracks;
-            itunesArtists = charts.artists;
-            itunesAlbums = charts.albums;
-          } catch (_) {}
-        }(),
-        () async {
-          try {
-            if (filter == 'All') {
-              final charts = await deezer.fetchCharts(limit: 14);
-              deezerTracks = charts.tracks;
-              deezerArtists = charts.artists;
-              deezerAlbums = charts.albums;
-            } else {
-              final outcome = await deezer.search(
-                SearchQuery(
-                  text: '$filter hits',
-                  entityType: SearchEntityType.all,
-                  limitPerProvider: 10,
-                ),
-              );
-              deezerTracks = outcome.tracks;
-              deezerArtists = outcome.artists;
-              deezerAlbums = outcome.albums;
-            }
-          } catch (_) {}
-        }(),
-      ]);
-
-      if (_disposed || requestId != _seq) return;
-
-      final tracksByKey = <String, Track>{};
-      void mergeOrdered(List<Track> list) {
-        for (final track in list) {
-          final existing = tracksByKey[track.canonicalKey];
-          tracksByKey[track.canonicalKey] = existing == null
-              ? track
-              : existing.mergeWith(track);
-        }
-      }
-
-      mergeOrdered(ytTracks);
-      mergeOrdered(itunesTracks);
-      mergeOrdered(deezerTracks);
-
-      final artistsByKey = <String, Artist>{};
-      for (final a in [...itunesArtists, ...deezerArtists]) {
-        final key = a.name.trim().toLowerCase();
-        if (key.isEmpty) continue;
-        artistsByKey.putIfAbsent(key, () => a);
-      }
-
-      final albumsByKey = <String, Album>{};
-      for (final al in [...itunesAlbums, ...deezerAlbums]) {
-        final key = '${al.title.toLowerCase()}::${al.artistName.toLowerCase()}';
-        albumsByKey.putIfAbsent(key, () => al);
-      }
-
-      state = HomeDiscoveryState(
-        isLoading: false,
-        liveTracks: tracksByKey.values.toList(),
-        liveArtists: artistsByKey.values.toList(),
-        liveAlbums: albumsByKey.values.toList(),
-        youtubeWarning: ytWarning,
+      final yt = YouTubeProvider(
+        httpClient: ref.read(museHttpClientProvider),
+        apiKey: config.youtubeApiKey,
       );
+      final q = filter == 'All'
+          ? 'Top English Pop R&B songs official audio'
+          : 'Best $filter songs official audio';
+      final outcome = await yt.search(
+        SearchQuery(
+          text: q,
+          entityType: SearchEntityType.all,
+          limitPerProvider: 12,
+        ),
+      );
+      songs = _annotateGenres(outcome.tracks, activeFilter: filter);
+      artists = outcome.artists;
+    } on AppFailure catch (e) {
+      warning = e.message;
     } catch (_) {
-      if (_disposed || requestId != _seq) return;
-      state = state.copyWith(
-        isLoading: false,
-        youtubeWarning: ytWarning,
-        errorMessage: 'Unable to refresh live singer charts.',
-      );
+      warning = 'Unable to load songs for this API key.';
+    }
+
+    if (_disposed || requestId != _seq) return;
+
+    final tracksByKey = <String, Track>{};
+    for (final track in songs) {
+      final existing = tracksByKey[track.canonicalKey];
+      tracksByKey[track.canonicalKey] = existing == null
+          ? track
+          : existing.mergeWith(track);
+    }
+
+    final artistsByKey = <String, Artist>{};
+    for (final artist in artists) {
+      final key = artist.name.trim().toLowerCase();
+      if (key.isEmpty) continue;
+      artistsByKey.putIfAbsent(key, () => artist);
+    }
+
+    // Build curated single/release cards cleanly from live songs without extra
+    // API quota usage.
+    final releases = <Album>[
+      for (final track in tracksByKey.values.take(8))
+        Album(
+          id: 'rel_${track.id}',
+          title: track.title,
+          artistName: track.artistName,
+          providerType: MusicProviderType.youtube,
+          providerAlbumId: track.id,
+          artworkUrl: track.artworkUrl,
+          releaseYear: track.releaseYear,
+          trackCount: 1,
+          availability: PlaybackAvailability.embeddedPlayer,
+        ),
+    ];
+
+    final nextState = HomeDiscoveryState(
+      isLoading: false,
+      liveTracks: tracksByKey.values.toList(),
+      liveArtists: artistsByKey.values.toList(),
+      liveAlbums: releases,
+      youtubeWarning: warning,
+    );
+    state = nextState;
+
+    if (warning == null &&
+        nextState.liveTracks.isNotEmpty &&
+        ref.read(homeAutoLoadProvider)) {
+      await _writeCachedHome(filter, nextState);
     }
   }
 
-  /// Resolves a Home fallback track/mix item into a live playable mainstream
-  /// singer track or radio station with real artwork and stream URL.
+  List<Track> _annotateGenres(
+    List<Track> tracks, {
+    required String activeFilter,
+  }) {
+    const electroHints = ['electro', 'edm', 'remix', 'synth', 'dance', 'house'];
+    return [
+      for (final t in tracks)
+        if (t.genres.isNotEmpty)
+          t
+        else
+          t.copyWith(
+            genres: [
+              if (activeFilter != 'All')
+                activeFilter
+              else if (electroHints.any(t.title.toLowerCase().contains))
+                'Electronic'
+              else
+                'Pop',
+            ],
+          ),
+    ];
+  }
+
+  Future<HomeDiscoveryState?> _readCachedHome(String filter) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('$_cachePrefix${filter.toLowerCase()}');
+      if (raw == null || raw.isEmpty) return null;
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final savedAtMs = (map['savedAt'] as int?) ?? 0;
+      if (DateTime.now().millisecondsSinceEpoch - savedAtMs >
+          _diskCacheTtl.inMilliseconds) {
+        return null;
+      }
+      final tracksJson = (map['tracks'] as List?) ?? const [];
+      final tracks = tracksJson
+          .whereType<Map<String, dynamic>>()
+          .map(_trackFromJson)
+          .toList();
+      final artistsJson = (map['artists'] as List?) ?? const [];
+      final artists = artistsJson
+          .whereType<Map<String, dynamic>>()
+          .map(_artistFromJson)
+          .toList();
+      final releases = <Album>[
+        for (final track in tracks.take(8))
+          Album(
+            id: 'rel_${track.id}',
+            title: track.title,
+            artistName: track.artistName,
+            providerType: MusicProviderType.youtube,
+            providerAlbumId: track.id,
+            artworkUrl: track.artworkUrl,
+            releaseYear: track.releaseYear,
+            trackCount: 1,
+            availability: PlaybackAvailability.embeddedPlayer,
+          ),
+      ];
+      return HomeDiscoveryState(
+        isLoading: false,
+        liveTracks: tracks,
+        liveArtists: artists,
+        liveAlbums: releases,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeCachedHome(String filter, HomeDiscoveryState s) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final payload = jsonEncode({
+        'savedAt': DateTime.now().millisecondsSinceEpoch,
+        'tracks': s.liveTracks.map(_trackToJson).toList(),
+        'artists': s.liveArtists.map(_artistToJson).toList(),
+      });
+      await prefs.setString('$_cachePrefix${filter.toLowerCase()}', payload);
+    } catch (_) {}
+  }
+
+  Map<String, dynamic> _trackToJson(Track t) => {
+    'id': t.id,
+    'title': t.title,
+    'artistName': t.artistName,
+    'artworkUrl': t.artworkUrl,
+    'durationMs': t.duration?.inMilliseconds,
+    'genres': t.genres,
+    'releaseYear': t.releaseYear,
+    'videoId': t.primarySource?.providerTrackId ?? '',
+    'externalUrl': t.primarySource?.externalUrl,
+  };
+
+  Track _trackFromJson(Map<String, dynamic> m) {
+    final vid = (m['videoId'] as String?) ?? '';
+    return Track(
+      id: (m['id'] as String?) ?? 'yt_vid_$vid',
+      title: (m['title'] as String?) ?? '',
+      artistName: (m['artistName'] as String?) ?? 'Music Artist',
+      artworkUrl: m['artworkUrl'] as String?,
+      duration: m['durationMs'] is int
+          ? Duration(milliseconds: m['durationMs'] as int)
+          : null,
+      genres: (m['genres'] as List?)?.whereType<String>().toList() ?? const [],
+      releaseYear: m['releaseYear'] as int?,
+      sources: [
+        TrackSource(
+          providerType: MusicProviderType.youtube,
+          providerTrackId: vid,
+          availability: PlaybackAvailability.embeddedPlayer,
+          externalUrl: m['externalUrl'] as String?,
+          supportsBackgroundPlayback: false,
+        ),
+      ],
+    );
+  }
+
+  Map<String, dynamic> _artistToJson(Artist a) => {
+    'id': a.id,
+    'name': a.name,
+    'providerArtistId': a.providerArtistId,
+    'artworkUrl': a.artworkUrl,
+  };
+
+  Artist _artistFromJson(Map<String, dynamic> m) => Artist(
+    id: (m['id'] as String?) ?? '',
+    name: (m['name'] as String?) ?? '',
+    providerType: MusicProviderType.youtube,
+    providerArtistId: (m['providerArtistId'] as String?) ?? '',
+    artworkUrl: m['artworkUrl'] as String?,
+    disambiguation: 'Singer / Artist',
+  );
+
+  /// Resolves a Home fallback track/mix item into a live playable song or live
+  /// Radio Browser station.
   Future<({Track? track, RadioStation? station})> resolveMockTrack(
     MockTrack mock,
   ) async {
@@ -259,71 +380,24 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
     }
 
     final config = ref.read(museConfigProvider).value ?? const MuseConfig();
-    final itunes = ref.read(appleItunesProvider);
-    final deezer = ref.read(deezerProvider);
-    var ytCandidates = const <Track>[];
-    var itunesCandidates = const <Track>[];
-    var deezerCandidates = const <Track>[];
-
-    final searchText = '${mock.title} ${mock.artist}'.trim();
-    await Future.wait([
-      if (config.hasYoutubeKey)
-        () async {
-          try {
-            final yt = YouTubeProvider(
-              httpClient: ref.read(museHttpClientProvider),
-              apiKey: config.youtubeApiKey,
-            );
-            final out = await yt.search(
-              SearchQuery(
-                text: searchText,
-                entityType: SearchEntityType.tracks,
-                limitPerProvider: 3,
-              ),
-            );
-            ytCandidates = out.tracks;
-          } catch (_) {}
-        }(),
-      () async {
-        try {
-          itunesCandidates = await itunes.searchTracks(searchText, limit: 4);
-        } catch (_) {}
-      }(),
-      () async {
-        try {
-          deezerCandidates = await deezer.searchTracks(searchText, limit: 4);
-        } catch (_) {}
-      }(),
-    ]);
-
-    for (final candidate in [
-      ...ytCandidates,
-      ...itunesCandidates,
-      ...deezerCandidates,
-    ]) {
-      if (candidate.isPlayable) {
-        return (track: candidate, station: null);
-      }
+    if (config.hasYoutubeKey) {
+      try {
+        final yt = YouTubeProvider(
+          httpClient: ref.read(museHttpClientProvider),
+          apiKey: config.youtubeApiKey,
+        );
+        final out = await yt.search(
+          SearchQuery(
+            text: '${mock.title} ${mock.artist}'.trim(),
+            entityType: SearchEntityType.tracks,
+            limitPerProvider: 3,
+          ),
+        );
+        for (final candidate in out.tracks) {
+          if (candidate.isPlayable) return (track: candidate, station: null);
+        }
+      } catch (_) {}
     }
-
-    // Fallback: match genre inside live tracks or search iTunes by genre.
-    for (final existing in state.liveTracks) {
-      if (existing.isPlayable &&
-          existing.genres.any(
-            (g) => g.toLowerCase().contains(mock.genre.toLowerCase()),
-          )) {
-        return (track: existing, station: null);
-      }
-    }
-    try {
-      final fallback = await itunes.searchTracks(
-        '${mock.genre} hits',
-        limit: 5,
-      );
-      for (final candidate in fallback) {
-        if (candidate.isPlayable) return (track: candidate, station: null);
-      }
-    } catch (_) {}
 
     for (final existing in state.liveTracks) {
       if (existing.isPlayable) return (track: existing, station: null);

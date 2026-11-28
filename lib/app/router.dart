@@ -1,6 +1,7 @@
 import 'package:go_router/go_router.dart';
 
 import '../core/constants/app_constants.dart';
+import '../features/downloads/presentation/downloads_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/indie/presentation/indie_cc_screen.dart';
 import '../features/library/presentation/library_collections_screens.dart';
@@ -98,6 +99,11 @@ GoRouter createRouter() {
                     path: 'stations',
                     name: RouteNames.libraryStations,
                     builder: (context, state) => const SavedStationsScreen(),
+                  ),
+                  GoRoute(
+                    path: 'downloads',
+                    name: RouteNames.libraryDownloads,
+                    builder: (context, state) => const DownloadsScreen(),
                   ),
                   GoRoute(
                     path: 'indie',

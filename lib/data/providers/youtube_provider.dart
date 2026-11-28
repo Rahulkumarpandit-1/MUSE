@@ -47,6 +47,7 @@ class YouTubeProvider implements SearchableMusicProvider {
 
     final stopwatch = Stopwatch()..start();
     final limit = query.limitPerProvider.clamp(1, 15).toString();
+    final searchTerm = _normalizeSongSearchQuery(query.text, query.entityType);
 
     final searchUri = Uri.https(_host, '/youtube/v3/search', {
       'part': 'snippet',
@@ -54,7 +55,7 @@ class YouTubeProvider implements SearchableMusicProvider {
       'videoCategoryId': '10',
       'videoEmbeddable': 'true',
       'maxResults': limit,
-      'q': query.text.trim(),
+      'q': searchTerm,
       'key': apiKey.trim(),
     });
 
@@ -99,7 +100,7 @@ class YouTubeProvider implements SearchableMusicProvider {
 
       final channelTitle = _cleanChannelTitle(
         _decodeHtmlEntities(
-          (snippet['channelTitle'] as String?)?.trim() ?? 'YouTube Creator',
+          (snippet['channelTitle'] as String?)?.trim() ?? 'Music Artist',
         ),
       );
       final channelId = (snippet['channelId'] as String?)?.trim() ?? videoId;
@@ -117,7 +118,7 @@ class YouTubeProvider implements SearchableMusicProvider {
             providerType: providerType,
             providerArtistId: channelId,
             artworkUrl: artworkUrl,
-            disambiguation: 'YouTube Music Channel',
+            disambiguation: 'Singer / Artist',
           ),
         );
       }
@@ -139,7 +140,7 @@ class YouTubeProvider implements SearchableMusicProvider {
                 providerTrackId: videoId,
                 availability: PlaybackAvailability.embeddedPlayer,
                 externalUrl: 'https://www.youtube.com/watch?v=$videoId',
-                attributionText: 'Official YouTube IFrame Player',
+                attributionText: 'Full Song Stream',
                 supportsBackgroundPlayback: false,
               ),
             ],
@@ -169,6 +170,32 @@ class YouTubeProvider implements SearchableMusicProvider {
     );
   }
 
+  /// Biases user searches toward official audio / song uploads rather than
+  /// music-video interviews or reaction clips unless explicitly requested.
+  String _normalizeSongSearchQuery(String raw, SearchEntityType entityType) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty || entityType == SearchEntityType.artists) {
+      return trimmed;
+    }
+    final lower = trimmed.toLowerCase();
+    const qualifiers = [
+      'audio',
+      'song',
+      'lyrics',
+      'lyric',
+      'video',
+      'live',
+      'acoustic',
+      'remix',
+      'cover',
+      'instrumental',
+    ];
+    if (qualifiers.any(lower.contains)) {
+      return trimmed;
+    }
+    return '$trimmed official audio';
+  }
+
   String _cleanChannelTitle(String channel) {
     return channel
         .replaceFirst(RegExp(r'\s*-\s*Topic$', caseSensitive: false), '')
@@ -176,8 +203,7 @@ class YouTubeProvider implements SearchableMusicProvider {
         .trim();
   }
 
-  /// Splits common `"Singer - Song Title (Official Video)"` uploads cleanly so
-  /// YouTube tracks merge smoothly with Deezer/MusicBrainz metadata.
+  /// Splits common `"Singer - Song Title (Official Video)"` uploads cleanly.
   ({String artist, String title}) _extractSingerAndTitle(
     String rawTitle,
     String channelFallback,
@@ -185,7 +211,7 @@ class YouTubeProvider implements SearchableMusicProvider {
     final cleanedTitle = rawTitle
         .replaceAll(
           RegExp(
-            r'\s*[\(\[](Official\s+(Music\s+)?Video|Official\s+Audio|Lyrics?|HD|4K)[\)\]]',
+            r'\s*[\(\[](Official\s+(Music\s+|Lyric\s+)?(Video|Audio|Visualizer|MV)|Official(\s+Audio|\s+Video)?|M/?V|Full\s+(Song|Audio)|Lyrics?|Audio|Visuali[sz]er|HD|4K)[\)\]]',
             caseSensitive: false,
           ),
           '',
@@ -198,7 +224,7 @@ class YouTubeProvider implements SearchableMusicProvider {
       return (artist: parts[0].trim(), title: parts[1].trim());
     }
     return (
-      artist: channelFallback.isEmpty ? 'YouTube Artist' : channelFallback,
+      artist: channelFallback.isEmpty ? 'Music Artist' : channelFallback,
       title: cleanedTitle.isEmpty ? rawTitle : cleanedTitle,
     );
   }
@@ -249,7 +275,9 @@ class YouTubeProvider implements SearchableMusicProvider {
 
   String? _extractThumbnailUrl(Object? thumbnails) {
     if (thumbnails is! Map<String, dynamic>) return null;
-    for (final key in const ['high', 'medium', 'default']) {
+    // Prefer 16:9 letterbox-free artwork ('maxres' / 'medium') over 'high'
+    // (hqdefault.jpg bakes 4:3 black top/bottom letterbox bars into images).
+    for (final key in const ['maxres', 'medium', 'high', 'default']) {
       final entry = thumbnails[key];
       if (entry is Map<String, dynamic>) {
         final url = (entry['url'] as String?)?.trim();

@@ -13,6 +13,8 @@ import '../../../data/providers/jamendo_provider.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/lyrics_sheet.dart';
 import '../../../shared/widgets/track_list_tile.dart';
+import '../../downloads/presentation/download_controller.dart';
+import '../../downloads/presentation/downloads_screen.dart';
 import '../../player/domain/playback_models.dart';
 import '../../player/presentation/player_controller.dart';
 import '../../playlists/presentation/playlist_dialogs.dart';
@@ -162,12 +164,20 @@ class _IndieCcScreenState extends ConsumerState<IndieCcScreen> {
                   title: track.title,
                   subtitle: track.artistName,
                   accentColor: MusicProviderType.jamendo.accentColor,
+                  imageUrl: track.artworkUrl,
                   sourceLabel: track.primarySource?.licenseName ?? 'Jamendo CC',
                   sourceColor: MusicProviderType.jamendo.accentColor,
                   isPlayable: track.isPlayable,
                   isActive: playerState.currentItem?.id == track.id,
                   isPlaying: playerState.isPlaying,
                   isLiked: playerState.isLiked(track.id),
+                  isDownloaded: ref
+                      .watch(downloadControllerProvider)
+                      .isDownloaded(track.id),
+                  downloadProgress: ref
+                      .watch(downloadControllerProvider)
+                      .progressFor(track.id),
+                  onDownload: () => triggerTrackDownload(context, ref, track),
                   duration: track.duration,
                   onTap: () {
                     final queue = _tracks

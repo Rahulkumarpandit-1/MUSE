@@ -11,6 +11,7 @@ import '../../../shared/widgets/lyrics_sheet.dart';
 import '../../../shared/widgets/muse_artwork.dart';
 import '../../../shared/widgets/source_badge.dart';
 import '../../../shared/widgets/track_list_tile.dart';
+import '../../artists/presentation/artist_detail_sheet.dart';
 import '../../player/domain/playback_models.dart';
 import '../../player/presentation/player_controller.dart';
 import '../../playlists/presentation/playlist_dialogs.dart';
@@ -51,9 +52,9 @@ class _CollectionScaffold extends ConsumerWidget {
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      backgroundColor: MuseColors.background,
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
-        backgroundColor: MuseColors.background,
+        backgroundColor: Colors.transparent,
         title: Text(title, style: textTheme.headlineSmall),
         actions: actions,
       ),
@@ -173,8 +174,8 @@ class LikedTracksScreen extends ConsumerWidget {
               sourceLabel: primary == null
                   ? 'Metadata'
                   : primary.isPreviewClip
-                  ? '30s Preview'
-                  : primary.providerType.displayName,
+                  ? 'Preview'
+                  : primary.providerType.uiLabel,
               sourceColor:
                   primary?.providerType.accentColor ?? MuseColors.tertiary,
               isPlayable: track.isPlayable,
@@ -306,10 +307,7 @@ class FollowedArtistsScreen extends ConsumerWidget {
               ),
               clipBehavior: Clip.antiAlias,
               child: ListTile(
-                onTap: () {
-                  ref.read(searchProvider.notifier).submitSearch(artist.name);
-                  context.go(RoutePaths.search);
-                },
+                onTap: () => showArtistDetailSheet(context, artist),
                 leading: MuseArtwork(
                   size: 46,
                   accentColor: artist.providerType.accentColor,
@@ -558,11 +556,12 @@ class ListeningHistoryScreen extends ConsumerWidget {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    SourceBadge(
-                      label: entry.sourceProvider.displayName,
-                      accentColor: entry.sourceProvider.accentColor,
-                      compact: true,
-                    ),
+                    if (entry.sourceProvider != MusicProviderType.youtube)
+                      SourceBadge(
+                        label: entry.sourceProvider.uiLabel,
+                        accentColor: entry.sourceProvider.accentColor,
+                        compact: true,
+                      ),
                     IconButton(
                       icon: const Icon(
                         Icons.playlist_add_rounded,

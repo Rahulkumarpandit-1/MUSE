@@ -10,30 +10,28 @@ import '../../../core/theme/muse_spacing.dart';
 import '../../../data/models/album.dart';
 import '../../../data/models/artist.dart';
 import '../../../data/models/music_source.dart';
-import '../../../data/models/radio_station.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
+import '../../../data/providers/youtube_provider.dart';
 import '../../../shared/state/app_providers.dart';
+import '../../../shared/widgets/glass_container.dart';
 import '../../../shared/widgets/lyrics_sheet.dart';
 import '../../../shared/widgets/media_card.dart';
-import '../../../shared/widgets/muse_artwork.dart';
 import '../../../shared/widgets/section_header.dart';
-import '../../../shared/widgets/source_badge.dart';
 import '../../../shared/widgets/track_list_tile.dart';
 import '../../albums/presentation/album_detail_sheet.dart';
 import '../../artists/presentation/artist_detail_sheet.dart';
-import '../../library/domain/library_models.dart';
+import '../../downloads/presentation/download_controller.dart';
+import '../../downloads/presentation/downloads_screen.dart';
+import '../../home/presentation/home_controller.dart';
 import '../../library/presentation/library_controller.dart';
 import '../../player/domain/playback_models.dart';
 import '../../player/presentation/player_controller.dart';
 import '../../playlists/presentation/playlist_dialogs.dart';
 import 'search_providers.dart';
 
-/// Unified search screen across configured MUSE providers.
-///
-/// Phase 3 connects the Search UI to [UnifiedSearchRepository], persisted
-/// search history, source/category filters, and error/loading/empty states
-/// backed by local sample preview adapters (before Phase 4 live integrations).
+/// Clean unified Search screen for songs, artist profiles, full albums,
+/// Artist Song Stations, and Global Top Songs.
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
 
@@ -77,7 +75,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         ..showSnackBar(
           SnackBar(
             content: Text(
-              '"${track.title}" is metadata-only (${source?.providerType.displayName ?? "No source"}) — no playable audio source.',
+              '"${track.title}" has metadata only (${source?.providerType.displayName ?? "No source"}) — no playable audio source.',
             ),
           ),
         );
@@ -91,39 +89,46 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     ref
         .read(playerProvider.notifier)
         .playItem(PlayableItem.fromTrack(track), queue: playableQueue);
-
-    if (source.availability == PlaybackAvailability.embeddedPlayer) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text(
-              '"${track.title}" uses the official YouTube player (no background audio).',
-            ),
-          ),
-        );
-    }
   }
 
-  void _handleStationTap(RadioStation station, List<RadioStation> allStations) {
-    if (!station.isPlayable) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(
-            content: Text('"${station.name}" stream is currently unavailable.'),
-          ),
-        );
-      return;
+  Future<void> _startArtistSongStation(String artistQuery) async {
+    final playerNotifier = ref.read(playerProvider.notifier);
+    final config = ref.read(museConfigProvider).value ?? const MuseConfig();
+    if (!ref.read(playerProvider).infiniteQueueEnabled) {
+      playerNotifier.toggleInfiniteQueue();
     }
 
-    final playableQueue = allStations
-        .where((s) => s.isPlayable)
-        .map(PlayableItem.fromStation)
-        .toList();
-    ref
-        .read(playerProvider.notifier)
-        .playItem(PlayableItem.fromStation(station), queue: playableQueue);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text('Starting $artistQuery Song Station…')),
+      );
+
+    if (config.hasYoutubeKey) {
+      try {
+        final yt = YouTubeProvider(
+          httpClient: ref.read(museHttpClientProvider),
+          apiKey: config.youtubeApiKey,
+        );
+        final out = await yt.search(
+          SearchQuery(
+            text: '$artistQuery mix songs',
+            entityType: SearchEntityType.tracks,
+            limitPerProvider: 12,
+          ),
+        );
+        final q = out.tracks
+            .where((t) => t.isPlayable)
+            .map(PlayableItem.fromTrack)
+            .toList();
+        if (q.isNotEmpty) {
+          await playerNotifier.playQueue(q);
+          return;
+        }
+      } catch (_) {}
+    }
+
+    _runQuickQuery(artistQuery);
   }
 
   @override
@@ -133,8 +138,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final notifier = ref.read(searchProvider.notifier);
     final playerState = ref.watch(playerProvider);
     final playerNotifier = ref.read(playerProvider.notifier);
-    final libSnapshot =
-        ref.watch(libraryControllerProvider).value ?? const LibrarySnapshot();
+    final dlState = ref.watch(downloadControllerProvider);
 
     ref.listen<String>(searchProvider.select((s) => s.queryText), (_, next) {
       if (_controller.text != next) {
@@ -144,7 +148,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     });
 
     return Scaffold(
-      backgroundColor: MuseColors.background,
+      backgroundColor: Colors.transparent,
       body: LayoutBuilder(
         builder: (context, constraints) {
           final isWide = constraints.maxWidth >= MuseSpacing.mediumBreakpoint;
@@ -155,7 +159,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               SliverAppBar(
                 floating: true,
                 snap: true,
-                backgroundColor: MuseColors.background,
+                backgroundColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent,
                 toolbarHeight: 64,
                 titleSpacing: horizontalPadding,
                 title: Text('Search', style: textTheme.headlineMedium),
@@ -164,49 +169,77 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
                 sliver: SliverList.list(
                   children: [
-                    // ── Search input ────────────────────────
-                    TextField(
-                      controller: _controller,
-                      focusNode: _focusNode,
-                      textInputAction: TextInputAction.search,
-                      onChanged: notifier.onQueryChanged,
-                      onSubmitted: notifier.submitSearch,
-                      decoration: InputDecoration(
-                        hintText: 'Songs, artists, albums, stations, genres…',
-                        prefixIcon: const Icon(
-                          Icons.search_rounded,
-                          color: MuseColors.textTertiary,
+                    // ── Frosted Glass Search Input ───────────
+                    GlassContainer(
+                      borderRadius: MuseSpacing.borderRadiusRound,
+                      blurSigma: 18,
+                      fillAlpha: 0.56,
+                      borderColor: Colors.white.withValues(alpha: 0.14),
+                      child: TextField(
+                        controller: _controller,
+                        focusNode: _focusNode,
+                        textInputAction: TextInputAction.search,
+                        onChanged: notifier.onQueryChanged,
+                        onSubmitted: notifier.submitSearch,
+                        decoration: InputDecoration(
+                          filled: false,
+                          hintText: 'Songs, artists, albums, genres…',
+                          prefixIcon: const Icon(
+                            Icons.search_rounded,
+                            color: MuseColors.primaryLight,
+                          ),
+                          suffixIcon: state.hasQuery
+                              ? IconButton(
+                                  icon: const Icon(Icons.close_rounded),
+                                  tooltip: 'Clear search',
+                                  onPressed: () {
+                                    _controller.clear();
+                                    notifier.clearSearch();
+                                  },
+                                )
+                              : null,
                         ),
-                        suffixIcon: state.hasQuery
-                            ? IconButton(
-                                icon: const Icon(Icons.close_rounded),
-                                tooltip: 'Clear search',
-                                onPressed: () {
-                                  _controller.clear();
-                                  notifier.clearSearch();
-                                },
-                              )
-                            : null,
                       ),
                     ),
                     const SizedBox(height: MuseSpacing.md),
 
-                    // ── Entity & Provider filters ───────────
-                    _SearchFilterSection(
+                    // ── Clean Entity Filter Row (No Stations clutter) ──
+                    _EntityFilterBar(
                       entityFilter: state.entityFilter,
-                      providerFilter: state.providerFilter,
                       onSelectEntity: notifier.setEntityFilter,
-                      onSelectProvider: notifier.setProviderFilter,
                     ),
                     const SizedBox(height: MuseSpacing.lg),
 
                     // ── Main Content State ──────────────────
                     if (!state.hasQuery)
                       _IdleSearchBody(
+                        availableWidth:
+                            constraints.maxWidth - (horizontalPadding * 2),
                         history: state.history,
+                        activeTrackId: playerState.currentItem?.id ?? '',
+                        isPlaying: playerState.isPlaying,
+                        isLiked: playerState.isLiked,
+                        downloadedIds: {
+                          for (final r in dlState.records) r.trackId,
+                        },
+                        progressByTrackId: dlState.progressByTrackId,
                         onSelectQuery: (q) => _runQuickQuery(q),
                         onRemoveHistory: notifier.removeHistoryEntry,
                         onClearHistory: notifier.clearHistory,
+                        onStartArtistStation: _startArtistSongStation,
+                        onTrackTap: _handleTrackTap,
+                        onToggleLike: playerNotifier.toggleLikeTrack,
+                        onDownload: (t) =>
+                            triggerTrackDownload(context, ref, t),
+                        onAddToPlaylist: (t) =>
+                            showAddToPlaylistSheet(context, t),
+                        onViewLyrics: (t) => showMuseLyricsSheet(
+                          context,
+                          title: t.title,
+                          artist: t.artistName,
+                          album: t.albumTitle,
+                          duration: t.duration,
+                        ),
                         onSelectCategory: (entity, suggestedQuery) {
                           notifier.setEntityFilter(entity);
                           if (suggestedQuery != null) {
@@ -230,7 +263,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         activeTrackId: playerState.currentItem?.id ?? '',
                         isPlaying: playerState.isPlaying,
                         isLiked: playerState.isLiked,
-                        isStationSaved: libSnapshot.isStationSaved,
+                        downloadedIds: {
+                          for (final r in dlState.records) r.trackId,
+                        },
+                        progressByTrackId: dlState.progressByTrackId,
+                        onDownload: (t) =>
+                            triggerTrackDownload(context, ref, t),
                         onTrackTap: (track) =>
                             _handleTrackTap(track, state.results!.tracks),
                         onToggleLike: playerNotifier.toggleLikeTrack,
@@ -252,11 +290,6 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                             localFilePath: localSource?.providerTrackId,
                           );
                         },
-                        onStationTap: (station) =>
-                            _handleStationTap(station, state.results!.stations),
-                        onToggleSaveStation: (station) => ref
-                            .read(libraryControllerProvider.notifier)
-                            .toggleSaveStation(station),
                         onResetFilters: notifier.resetFilters,
                       ),
 
@@ -272,144 +305,381 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   }
 }
 
-// ── Entity & Source Filter Bars ────────────────────────────────────────
+// ── Single Clean Entity Filter Row ─────────────────────────────────────
 
-class _SearchFilterSection extends StatelessWidget {
-  const _SearchFilterSection({
+class _EntityFilterBar extends StatelessWidget {
+  const _EntityFilterBar({
     required this.entityFilter,
-    required this.providerFilter,
     required this.onSelectEntity,
-    required this.onSelectProvider,
   });
 
   final SearchEntityType entityFilter;
-  final MusicProviderType? providerFilter;
   final ValueChanged<SearchEntityType> onSelectEntity;
-  final ValueChanged<MusicProviderType?> onSelectProvider;
 
   @override
   Widget build(BuildContext context) {
+    const filters = SearchEntityType.searchUiFilters;
+    return SizedBox(
+      height: 36,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: filters.length,
+        separatorBuilder: (_, _) => const SizedBox(width: MuseSpacing.sm),
+        itemBuilder: (context, i) {
+          final type = filters[i];
+          final selected = type == entityFilter;
+          return ChoiceChip(
+            label: Text(type.label),
+            selected: selected,
+            onSelected: (_) => onSelectEntity(type),
+            selectedColor: MuseColors.primaryContainer,
+            backgroundColor: MuseColors.surfaceVariant,
+            side: BorderSide(
+              color: selected ? MuseColors.primary : MuseColors.borderSubtle,
+            ),
+            labelStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
+              color: selected
+                  ? MuseColors.primaryLight
+                  : MuseColors.textSecondary,
+            ),
+            showCheckmark: false,
+            shape: const RoundedRectangleBorder(
+              borderRadius: MuseSpacing.borderRadiusRound,
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+// ── Idle State: Global Top Songs, Artist Stations, History & Categories ─
+
+class _IdleSearchBody extends ConsumerWidget {
+  const _IdleSearchBody({
+    required this.availableWidth,
+    required this.history,
+    required this.activeTrackId,
+    required this.isPlaying,
+    required this.isLiked,
+    required this.downloadedIds,
+    required this.progressByTrackId,
+    required this.onSelectQuery,
+    required this.onRemoveHistory,
+    required this.onClearHistory,
+    required this.onStartArtistStation,
+    required this.onTrackTap,
+    required this.onToggleLike,
+    required this.onDownload,
+    required this.onAddToPlaylist,
+    required this.onViewLyrics,
+    required this.onSelectCategory,
+  });
+
+  final double availableWidth;
+  final List<String> history;
+  final String activeTrackId;
+  final bool isPlaying;
+  final bool Function(String trackId) isLiked;
+  final Set<String> downloadedIds;
+  final Map<String, double> progressByTrackId;
+  final ValueChanged<String> onSelectQuery;
+  final ValueChanged<String> onRemoveHistory;
+  final VoidCallback onClearHistory;
+  final ValueChanged<String> onStartArtistStation;
+  final void Function(Track track, List<Track> allTracks) onTrackTap;
+  final ValueChanged<Track> onToggleLike;
+  final ValueChanged<Track> onDownload;
+  final ValueChanged<Track> onAddToPlaylist;
+  final ValueChanged<Track> onViewLyrics;
+  final void Function(SearchEntityType entity, String? suggestedQuery)
+  onSelectCategory;
+
+  static const _quickTags = [
+    'The Weeknd',
+    'Dua Lipa',
+    'SZA',
+    'Billie Eilish',
+    'Electro',
+    'Pop',
+    'R&B',
+    'Jazz',
+  ];
+
+  static const _artistStations = [
+    (
+      'The Weeknd Station',
+      'After Hours & synth pop',
+      Color(0xFF7D2E38),
+      'The Weeknd',
+    ),
+    ('SZA Station', 'R&B & neo-soul vibes', Color(0xFF1E4C63), 'SZA'),
+    (
+      'Electro & Dance',
+      'Electronic beats & EDM',
+      Color(0xFF43326B),
+      'Electronic dance',
+    ),
+    (
+      'Dua Lipa Station',
+      'Upbeat dance-pop hits',
+      Color(0xFF5D2D6E),
+      'Dua Lipa',
+    ),
+    (
+      'Chris Brown Station',
+      'R&B hits & collaborations',
+      Color(0xFF6B4423),
+      'Chris Brown',
+    ),
+    (
+      'Billie Eilish Station',
+      'Alt-pop & atmospheric',
+      Color(0xFF234D41),
+      'Billie Eilish',
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final textTheme = Theme.of(context).textTheme;
+    final globalCharts = ref.watch(globalTopSongsProvider).value;
+    final topSongs = globalCharts?.topSongs ?? const <Track>[];
+    final followed =
+        ref.watch(libraryControllerProvider).value?.followedArtists ?? const [];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SizedBox(
-          height: 36,
-          child: ListView.separated(
-            scrollDirection: Axis.horizontal,
-            itemCount: SearchEntityType.values.length,
-            separatorBuilder: (_, _) => const SizedBox(width: MuseSpacing.sm),
-            itemBuilder: (context, i) {
-              final type = SearchEntityType.values[i];
-              final selected = type == entityFilter;
-              return ChoiceChip(
-                label: Text(type.label),
-                selected: selected,
-                onSelected: (_) => onSelectEntity(type),
-                selectedColor: MuseColors.primaryContainer,
+        if (history.isNotEmpty) ...[
+          MuseSectionHeader(
+            title: 'Recent Searches',
+            actionLabel: 'Clear all',
+            onAction: onClearHistory,
+          ),
+          const SizedBox(height: MuseSpacing.md),
+          Wrap(
+            spacing: MuseSpacing.sm,
+            runSpacing: MuseSpacing.sm,
+            children: history.map((term) {
+              return InputChip(
+                label: Text(term),
+                avatar: const Icon(
+                  Icons.history_rounded,
+                  size: 16,
+                  color: MuseColors.textTertiary,
+                ),
+                onPressed: () => onSelectQuery(term),
+                onDeleted: () => onRemoveHistory(term),
+                deleteIconColor: MuseColors.textTertiary,
                 backgroundColor: MuseColors.surfaceVariant,
-                side: BorderSide(
-                  color: selected
-                      ? MuseColors.primary
-                      : MuseColors.borderSubtle,
-                ),
-                labelStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: selected
-                      ? MuseColors.primaryLight
-                      : MuseColors.textSecondary,
-                ),
-                showCheckmark: false,
-                shape: const RoundedRectangleBorder(
-                  borderRadius: MuseSpacing.borderRadiusRound,
+                side: const BorderSide(color: MuseColors.borderSubtle),
+                labelStyle: textTheme.bodySmall?.copyWith(
+                  color: MuseColors.textPrimary,
                 ),
               );
+            }).toList(),
+          ),
+          const SizedBox(height: MuseSpacing.xxl),
+        ],
+
+        // ── Artist Song Stations ──────────────────────────────────
+        const MuseSectionHeader(
+          title: 'Artist Song Stations',
+          subtitle: 'Non-stop song mixes seeded around your favorite singers',
+        ),
+        const SizedBox(height: MuseSpacing.md),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: availableWidth >= 820 ? 3 : 2,
+            mainAxisSpacing: MuseSpacing.sm,
+            crossAxisSpacing: MuseSpacing.sm,
+            mainAxisExtent: 68,
+          ),
+          itemCount: followed.isNotEmpty
+              ? (followed.length + _artistStations.length).clamp(0, 6)
+              : _artistStations.length,
+          itemBuilder: (context, i) {
+            if (i < followed.length) {
+              final artist = followed[i].artist;
+              return _StationLaunchTile(
+                title: '${artist.name} Mix',
+                subtitle: 'Personal artist station',
+                color: artist.providerType.accentColor,
+                icon: Icons.graphic_eq_rounded,
+                onTap: () => onStartArtistStation(artist.name),
+              );
+            }
+            final idx = i - followed.length;
+            final (title, sub, color, query) = _artistStations[idx];
+            return _StationLaunchTile(
+              title: title,
+              subtitle: sub,
+              color: color,
+              icon: Icons.graphic_eq_rounded,
+              onTap: () => onStartArtistStation(query),
+            );
+          },
+        ),
+        const SizedBox(height: MuseSpacing.xxl),
+
+        // ── Global Top Songs ──────────────────────────────────────
+        if (topSongs.isNotEmpty) ...[
+          MuseSectionHeader(
+            title: 'Global Top Songs',
+            subtitle: 'Live global chart hits ready to play',
+            actionLabel: 'Play Top',
+            onAction: () {
+              final q = topSongs
+                  .where((t) => t.isPlayable)
+                  .map(PlayableItem.fromTrack)
+                  .toList();
+              if (q.isNotEmpty) {
+                ref.read(playerProvider.notifier).playQueue(q);
+              }
             },
           ),
+          const SizedBox(height: MuseSpacing.md),
+          for (int i = 0; i < topSongs.take(8).length; i++) ...[
+            Builder(
+              builder: (context) {
+                final track = topSongs[i];
+                return MuseTrackTile(
+                  title: '${i + 1}. ${track.title}',
+                  subtitle: [
+                    track.artistName,
+                    if (track.albumTitle != null) track.albumTitle!,
+                  ].join(' · '),
+                  accentColor: MuseColors.primary,
+                  imageUrl: track.artworkUrl,
+                  sourceLabel: '',
+                  sourceColor: MuseColors.primary,
+                  isPlayable: track.isPlayable,
+                  isActive: activeTrackId == track.id,
+                  isPlaying: isPlaying,
+                  isLiked: isLiked(track.id),
+                  isDownloaded: downloadedIds.contains(track.id),
+                  downloadProgress: progressByTrackId[track.id],
+                  onDownload: () => onDownload(track),
+                  duration: track.duration,
+                  onTap: () => onTrackTap(track, topSongs),
+                  onToggleLike: () => onToggleLike(track),
+                  onAddToPlaylist: () => onAddToPlaylist(track),
+                  onViewLyrics: () => onViewLyrics(track),
+                );
+              },
+            ),
+            if (i < 7 && i < topSongs.length - 1)
+              const SizedBox(height: MuseSpacing.sm),
+          ],
+          const SizedBox(height: MuseSpacing.xxl),
+        ],
+
+        // ── Quick Discovery Tags ──────────────────────────────────
+        Text('Quick Discovery', style: textTheme.titleLarge),
+        const SizedBox(height: MuseSpacing.md),
+        Wrap(
+          spacing: MuseSpacing.sm,
+          runSpacing: MuseSpacing.sm,
+          children: _quickTags.map((tag) {
+            return ActionChip(
+              label: Text(tag),
+              onPressed: () => onSelectQuery(tag),
+              backgroundColor: MuseColors.surfaceVariant,
+              side: const BorderSide(color: MuseColors.borderSubtle),
+              labelStyle: textTheme.labelMedium,
+            );
+          }).toList(),
         ),
-        const SizedBox(height: MuseSpacing.sm),
-        SizedBox(
-          height: 32,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              _ProviderChip(
-                label: 'All Sources',
-                accentColor: MuseColors.textSecondary,
-                selected: providerFilter == null,
-                onTap: () => onSelectProvider(null),
-              ),
-              for (final provider in MusicProviderType.values.where(
-                (p) =>
-                    p != MusicProviderType.jamendo &&
-                    p != MusicProviderType.audius,
-              )) ...[
-                const SizedBox(width: MuseSpacing.sm),
-                _ProviderChip(
-                  label: provider.displayName,
-                  accentColor: provider.accentColor,
-                  selected: providerFilter == provider,
-                  onTap: () => onSelectProvider(provider),
-                ),
-              ],
-            ],
-          ),
+        const SizedBox(height: MuseSpacing.xxl),
+
+        // ── Browse by Category (Clean 2-Col Compact Grid) ─────────
+        Text('Browse by Category', style: textTheme.titleLarge),
+        const SizedBox(height: MuseSpacing.md),
+        _CategoryGrid(
+          availableWidth: availableWidth,
+          onSelectCategory: onSelectCategory,
+        ),
+        const SizedBox(height: MuseSpacing.xl),
+        OutlinedButton.icon(
+          onPressed: () => context.push(RoutePaths.libraryIndie),
+          icon: const Icon(Icons.eco_outlined, size: 18),
+          label: const Text('Browse Creative Commons & Indie'),
         ),
       ],
     );
   }
 }
 
-class _ProviderChip extends StatelessWidget {
-  const _ProviderChip({
-    required this.label,
-    required this.accentColor,
-    required this.selected,
+class _StationLaunchTile extends StatelessWidget {
+  const _StationLaunchTile({
+    required this.title,
+    required this.subtitle,
+    required this.color,
+    required this.icon,
     required this.onTap,
   });
 
-  final String label;
-  final Color accentColor;
-  final bool selected;
+  final String title;
+  final String subtitle;
+  final Color color;
+  final IconData icon;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
     return GestureDetector(
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
+      child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: MuseSpacing.md,
-          vertical: 5,
+          vertical: MuseSpacing.sm,
         ),
         decoration: BoxDecoration(
-          color: selected
-              ? accentColor.withValues(alpha: 0.2)
-              : MuseColors.surfaceVariant,
-          borderRadius: MuseSpacing.borderRadiusRound,
-          border: Border.all(
-            color: selected ? accentColor : MuseColors.borderSubtle,
+          gradient: LinearGradient(
+            colors: [
+              color.withValues(alpha: 0.36),
+              MuseColors.surfaceVariant.withValues(alpha: 0.85),
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
           ),
+          borderRadius: MuseSpacing.borderRadiusMd,
+          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
         ),
         child: Row(
-          mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 6,
-              height: 6,
+              width: 34,
+              height: 34,
               decoration: BoxDecoration(
-                color: accentColor,
+                color: color.withValues(alpha: 0.5),
                 shape: BoxShape.circle,
               ),
+              child: Icon(icon, size: 18, color: Colors.white),
             ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: selected
-                    ? MuseColors.textPrimary
-                    : MuseColors.textSecondary,
-                fontSize: 11,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            const SizedBox(width: MuseSpacing.sm + 2),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: textTheme.labelLarge,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    subtitle,
+                    style: textTheme.bodySmall?.copyWith(fontSize: 10.5),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
               ),
             ),
           ],
@@ -419,118 +689,13 @@ class _ProviderChip extends StatelessWidget {
   }
 }
 
-// ── Idle State: History & Quick Discovery ──────────────────────────────
-
-class _IdleSearchBody extends StatelessWidget {
-  const _IdleSearchBody({
-    required this.history,
-    required this.onSelectQuery,
-    required this.onRemoveHistory,
-    required this.onClearHistory,
+class _CategoryGrid extends StatelessWidget {
+  const _CategoryGrid({
+    required this.availableWidth,
     required this.onSelectCategory,
   });
 
-  final List<String> history;
-  final ValueChanged<String> onSelectQuery;
-  final ValueChanged<String> onRemoveHistory;
-  final VoidCallback onClearHistory;
-  final void Function(SearchEntityType entity, String? suggestedQuery)
-  onSelectCategory;
-
-  static const _quickTags = [
-    'The Weeknd',
-    'Dua Lipa',
-    'SZA',
-    'Billie Eilish',
-    'Pop',
-    'R&B',
-    'Jazz',
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return Consumer(
-      builder: (context, ref, _) {
-        final config =
-            ref.watch(museConfigProvider).value ?? const MuseConfig();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (history.isNotEmpty) ...[
-              MuseSectionHeader(
-                title: 'Recent Searches',
-                actionLabel: 'Clear all',
-                onAction: onClearHistory,
-              ),
-              const SizedBox(height: MuseSpacing.md),
-              Wrap(
-                spacing: MuseSpacing.sm,
-                runSpacing: MuseSpacing.sm,
-                children: history.map((term) {
-                  return InputChip(
-                    label: Text(term),
-                    avatar: const Icon(
-                      Icons.history_rounded,
-                      size: 16,
-                      color: MuseColors.textTertiary,
-                    ),
-                    onPressed: () => onSelectQuery(term),
-                    onDeleted: () => onRemoveHistory(term),
-                    deleteIconColor: MuseColors.textTertiary,
-                    backgroundColor: MuseColors.surfaceVariant,
-                    side: const BorderSide(color: MuseColors.borderSubtle),
-                    labelStyle: textTheme.bodySmall?.copyWith(
-                      color: MuseColors.textPrimary,
-                    ),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: MuseSpacing.xxl),
-            ],
-            Text('Quick Discovery', style: textTheme.titleLarge),
-            const SizedBox(height: MuseSpacing.sm),
-            Text(
-              'Search mainstream singers (Apple iTunes & Deezer), Radio Browser, MusicBrainz artwork, Local music, and press Enter for full YouTube songs${config.hasYoutubeKey ? "" : " (configure key in Settings)"}.',
-              style: textTheme.bodySmall,
-            ),
-            const SizedBox(height: MuseSpacing.md),
-            Wrap(
-              spacing: MuseSpacing.sm,
-              runSpacing: MuseSpacing.sm,
-              children: _quickTags.map((tag) {
-                return ActionChip(
-                  label: Text(tag),
-                  onPressed: () => onSelectQuery(tag),
-                  backgroundColor: MuseColors.surfaceVariant,
-                  side: const BorderSide(color: MuseColors.borderSubtle),
-                  labelStyle: textTheme.labelMedium,
-                );
-              }).toList(),
-            ),
-            const SizedBox(height: MuseSpacing.xxl),
-            Text('Browse by Category', style: textTheme.titleLarge),
-            const SizedBox(height: MuseSpacing.lg),
-            _CategoryGrid(onSelectCategory: onSelectCategory),
-            const SizedBox(height: MuseSpacing.xl),
-            OutlinedButton.icon(
-              onPressed: () => context.push(RoutePaths.libraryIndie),
-              icon: const Icon(Icons.eco_outlined, size: 18),
-              label: const Text(
-                'Browse Dedicated Indie & Creative Commons (Jamendo)',
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _CategoryGrid extends StatelessWidget {
-  const _CategoryGrid({required this.onSelectCategory});
-
+  final double availableWidth;
   final void Function(SearchEntityType entity, String? suggestedQuery)
   onSelectCategory;
 
@@ -540,88 +705,52 @@ class _CategoryGrid extends StatelessWidget {
       Icons.audiotrack_rounded,
       Color(0xFFC06C00),
       SearchEntityType.tracks,
-      'Midnight',
+      'Top Hits',
     ),
     (
       'Artists',
       Icons.person_rounded,
       Color(0xFF7B4FC9),
       SearchEntityType.artists,
-      'Kaito',
+      'The Weeknd',
     ),
     (
       'Albums',
       Icons.album_rounded,
       Color(0xFF2E7D56),
       SearchEntityType.albums,
-      'Nordic',
+      'After Hours',
     ),
     (
-      'Stations',
-      Icons.radio_rounded,
-      Color(0xFF1A5FB4),
-      SearchEntityType.stations,
-      'Jazz',
-    ),
-    (
-      'Ambient',
-      Icons.waves_rounded,
-      Color(0xFF2C5364),
-      SearchEntityType.all,
-      'Ambient',
-    ),
-    (
-      'World Music',
-      Icons.public_rounded,
-      Color(0xFF6B2D39),
-      SearchEntityType.all,
-      'Arabic',
-    ),
-    (
-      'Japanese',
-      Icons.translate_rounded,
-      Color(0xFFB04070),
-      SearchEntityType.all,
-      'Japanese',
-    ),
-    (
-      'Metadata Archive',
-      Icons.info_outline_rounded,
-      Color(0xFF475066),
-      SearchEntityType.all,
-      'Glass',
+      'Electro & Synth',
+      Icons.bolt_rounded,
+      Color(0xFF43326B),
+      SearchEntityType.tracks,
+      'Electro',
     ),
   ];
 
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final crossAxisCount = constraints.maxWidth > 720
-            ? 4
-            : constraints.maxWidth > 420
-            ? 2
-            : 1;
+    final crossAxisCount = availableWidth >= 720 ? 4 : 2;
 
-        return GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
-            mainAxisSpacing: MuseSpacing.md,
-            crossAxisSpacing: MuseSpacing.md,
-            mainAxisExtent: 74,
-          ),
-          itemCount: _categories.length,
-          itemBuilder: (context, i) {
-            final (label, icon, color, entity, query) = _categories[i];
-            return _CategoryCard(
-              label: label,
-              icon: icon,
-              color: color,
-              onTap: () => onSelectCategory(entity, query),
-            );
-          },
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        mainAxisSpacing: MuseSpacing.sm,
+        crossAxisSpacing: MuseSpacing.sm,
+        mainAxisExtent: 56,
+      ),
+      itemCount: _categories.length,
+      itemBuilder: (context, i) {
+        final (label, icon, color, entity, query) = _categories[i];
+        return _CategoryCard(
+          label: label,
+          icon: icon,
+          color: color,
+          onTap: () => onSelectCategory(entity, query),
         );
       },
     );
@@ -657,21 +786,31 @@ class _CategoryCardState extends State<_CategoryCard> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
+          duration: const Duration(milliseconds: 160),
           decoration: BoxDecoration(
-            color: _hovered
-                ? widget.color
-                : widget.color.withValues(alpha: 0.72),
+            gradient: LinearGradient(
+              colors: [
+                widget.color.withValues(alpha: _hovered ? 0.65 : 0.44),
+                MuseColors.surfaceVariant,
+              ],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
             borderRadius: MuseSpacing.borderRadiusMd,
+            border: Border.all(
+              color: _hovered
+                  ? widget.color
+                  : Colors.white.withValues(alpha: 0.1),
+            ),
           ),
           padding: const EdgeInsets.symmetric(
-            horizontal: MuseSpacing.lg,
-            vertical: MuseSpacing.md,
+            horizontal: MuseSpacing.md,
+            vertical: MuseSpacing.sm,
           ),
           child: Row(
             children: [
-              Icon(widget.icon, color: Colors.white, size: 26),
-              const SizedBox(width: MuseSpacing.md),
+              Icon(widget.icon, color: Colors.white, size: 20),
+              const SizedBox(width: MuseSpacing.sm + 2),
               Expanded(
                 child: Text(
                   widget.label,
@@ -699,13 +838,13 @@ class _SearchResultsBody extends StatelessWidget {
     required this.activeTrackId,
     required this.isPlaying,
     required this.isLiked,
-    required this.isStationSaved,
+    required this.downloadedIds,
+    required this.progressByTrackId,
+    required this.onDownload,
     required this.onTrackTap,
     required this.onToggleLike,
     required this.onAddToPlaylist,
     required this.onViewLyrics,
-    required this.onStationTap,
-    required this.onToggleSaveStation,
     required this.onResetFilters,
   });
 
@@ -714,18 +853,22 @@ class _SearchResultsBody extends StatelessWidget {
   final String activeTrackId;
   final bool isPlaying;
   final bool Function(String trackId) isLiked;
-  final bool Function(String stationId) isStationSaved;
+  final Set<String> downloadedIds;
+  final Map<String, double> progressByTrackId;
+  final ValueChanged<Track> onDownload;
   final ValueChanged<Track> onTrackTap;
   final ValueChanged<Track> onToggleLike;
   final ValueChanged<Track> onAddToPlaylist;
   final ValueChanged<Track> onViewLyrics;
-  final ValueChanged<RadioStation> onStationTap;
-  final ValueChanged<RadioStation> onToggleSaveStation;
   final VoidCallback onResetFilters;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final hasMainResults =
+        results.tracks.isNotEmpty ||
+        results.artists.isNotEmpty ||
+        results.albums.isNotEmpty;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -751,7 +894,7 @@ class _SearchResultsBody extends StatelessWidget {
                 const SizedBox(width: MuseSpacing.sm),
                 Expanded(
                   child: Text(
-                    'Preview mode: querying local sample adapters (${results.queriedProviders.length} providers). Live APIs connect in Phase 4.',
+                    'Preview mode: querying local sample adapters (${results.queriedProviders.length} providers).',
                     style: textTheme.bodySmall,
                   ),
                 ),
@@ -761,7 +904,6 @@ class _SearchResultsBody extends StatelessWidget {
           const SizedBox(height: MuseSpacing.md),
         ],
 
-        // Non-blocking partial failure banner
         if (results.hasFailures) ...[
           Container(
             padding: const EdgeInsets.all(MuseSpacing.md),
@@ -794,17 +936,41 @@ class _SearchResultsBody extends StatelessWidget {
           const SizedBox(height: MuseSpacing.lg),
         ],
 
-        if (results.isEmpty)
+        if (!hasMainResults)
           _EmptySearchState(
             queryText: results.query.text,
             onResetFilters: onResetFilters,
           )
         else ...[
+          // ── Artists First for Easy Profile Access ──────────
+          if (results.artists.isNotEmpty) ...[
+            const MuseSectionHeader(
+              title: 'Artists',
+              subtitle: 'Tap to open full Artist Profile, albums & songs',
+            ),
+            const SizedBox(height: MuseSpacing.md),
+            SizedBox(
+              height: isWide ? 220 : 206,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: results.artists.length,
+                separatorBuilder: (_, _) =>
+                    const SizedBox(width: MuseSpacing.md),
+                itemBuilder: (_, i) => _buildArtistCard(
+                  context,
+                  results.artists[i],
+                  isWide ? 150 : 134,
+                ),
+              ),
+            ),
+            const SizedBox(height: MuseSpacing.xxl),
+          ],
+
           // ── Tracks ────────────────────────────────────────
           if (results.tracks.isNotEmpty) ...[
             MuseSectionHeader(
               title: 'Tracks',
-              subtitle: '${results.tracks.length} matching track(s)',
+              subtitle: '${results.tracks.length} matching song(s)',
             ),
             const SizedBox(height: MuseSpacing.md),
             for (int i = 0; i < results.tracks.length; i++) ...[
@@ -815,59 +981,15 @@ class _SearchResultsBody extends StatelessWidget {
             const SizedBox(height: MuseSpacing.xxl),
           ],
 
-          // ── Stations ──────────────────────────────────────
-          if (results.stations.isNotEmpty) ...[
-            MuseSectionHeader(
-              title: 'Radio Stations',
-              subtitle: '${results.stations.length} station(s)',
-            ),
-            const SizedBox(height: MuseSpacing.md),
-            for (int i = 0; i < results.stations.length; i++) ...[
-              _StationResultTile(
-                station: results.stations[i],
-                isSaved: isStationSaved(results.stations[i].id),
-                onTap: () => onStationTap(results.stations[i]),
-                onToggleSave: () => onToggleSaveStation(results.stations[i]),
-              ),
-              if (i < results.stations.length - 1)
-                const SizedBox(height: MuseSpacing.sm),
-            ],
-            const SizedBox(height: MuseSpacing.xxl),
-          ],
-
-          // ── Artists ───────────────────────────────────────
-          if (results.artists.isNotEmpty) ...[
-            MuseSectionHeader(
-              title: 'Artists',
-              subtitle: '${results.artists.length} creator(s)',
-            ),
-            const SizedBox(height: MuseSpacing.md),
-            SizedBox(
-              height: isWide ? 264 : 246,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                itemCount: results.artists.length,
-                separatorBuilder: (_, _) =>
-                    const SizedBox(width: MuseSpacing.md),
-                itemBuilder: (_, i) => _buildArtistCard(
-                  context,
-                  results.artists[i],
-                  isWide ? 170 : 152,
-                ),
-              ),
-            ),
-            const SizedBox(height: MuseSpacing.xxl),
-          ],
-
           // ── Albums ────────────────────────────────────────
           if (results.albums.isNotEmpty) ...[
-            MuseSectionHeader(
+            const MuseSectionHeader(
               title: 'Albums & Releases',
-              subtitle: '${results.albums.length} release(s)',
+              subtitle: 'Tap to inspect & play full album tracklist',
             ),
             const SizedBox(height: MuseSpacing.md),
             SizedBox(
-              height: isWide ? 264 : 246,
+              height: isWide ? 244 : 230,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: results.albums.length,
@@ -876,7 +998,7 @@ class _SearchResultsBody extends StatelessWidget {
                 itemBuilder: (_, i) => _buildAlbumCard(
                   context,
                   results.albums[i],
-                  isWide ? 170 : 152,
+                  isWide ? 160 : 144,
                 ),
               ),
             ),
@@ -890,18 +1012,17 @@ class _SearchResultsBody extends StatelessWidget {
     final primary = track.primarySource;
     final extraSourceCount = track.sources.length - 1;
     final baseLabel = primary == null
-        ? 'Unknown'
+        ? ''
         : primary.isPreviewClip
-        ? '30s Preview'
-        : primary.providerType.displayName;
-    final sourceLabel = extraSourceCount > 0
+        ? 'Preview'
+        : primary.providerType.uiLabel;
+    final sourceLabel = extraSourceCount > 0 && baseLabel.isNotEmpty
         ? '$baseLabel +$extraSourceCount'
         : baseLabel;
 
     final subtitleParts = [
       track.artistName,
       if (track.albumTitle != null) track.albumTitle!,
-      if (track.language != null) track.language!,
     ];
 
     return MuseTrackTile(
@@ -914,11 +1035,12 @@ class _SearchResultsBody extends StatelessWidget {
       isActive: activeTrackId == track.id,
       isPlaying: isPlaying,
       isLiked: isLiked(track.id),
+      isDownloaded: downloadedIds.contains(track.id),
+      downloadProgress: progressByTrackId[track.id],
+      onDownload: () => onDownload(track),
       duration: track.duration,
       imageUrl: track.artworkUrl,
-      fallbackIcon: primary?.providerType == MusicProviderType.youtube
-          ? Icons.ondemand_video_rounded
-          : primary?.isPlayable == false
+      fallbackIcon: primary?.isPlayable == false
           ? Icons.info_outline_rounded
           : Icons.music_note_rounded,
       onTap: () => onTrackTap(track),
@@ -935,13 +1057,12 @@ class _SearchResultsBody extends StatelessWidget {
       subtitle: [
         if (artist.genres.isNotEmpty) artist.genres.first,
         if (artist.country != null) artist.country!,
+        if (artist.genres.isEmpty && artist.country == null) 'Artist Profile',
       ].join(' · '),
       accentColor: artist.providerType.accentColor,
       imageUrl: artist.artworkUrl,
       monogram: artist.initials,
       isCircular: true,
-      sourceLabel: artist.providerType.displayName,
-      sourceColor: artist.providerType.accentColor,
       onTap: () => showArtistDetailSheet(context, artist),
     );
   }
@@ -957,102 +1078,7 @@ class _SearchResultsBody extends StatelessWidget {
       accentColor: album.providerType.accentColor,
       imageUrl: album.artworkUrl,
       fallbackIcon: Icons.album_rounded,
-      badgeLabel: album.availability == PlaybackAvailability.metadataOnly
-          ? 'METADATA'
-          : null,
-      sourceLabel: album.providerType.displayName,
-      sourceColor: album.providerType.accentColor,
       onTap: () => showAlbumDetailSheet(context, album),
-    );
-  }
-}
-
-class _StationResultTile extends StatelessWidget {
-  const _StationResultTile({
-    required this.station,
-    required this.isSaved,
-    required this.onTap,
-    required this.onToggleSave,
-  });
-
-  final RadioStation station;
-  final bool isSaved;
-  final VoidCallback onTap;
-  final VoidCallback onToggleSave;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    final radioColor = MusicProviderType.radioBrowser.accentColor;
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: MuseSpacing.borderRadiusMd,
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-          horizontal: MuseSpacing.md,
-          vertical: MuseSpacing.sm,
-        ),
-        decoration: BoxDecoration(
-          color: MuseColors.surfaceVariant,
-          borderRadius: MuseSpacing.borderRadiusMd,
-          border: Border.all(color: MuseColors.borderSubtle),
-        ),
-        child: Row(
-          children: [
-            MuseArtwork(
-              size: 46,
-              accentColor: radioColor,
-              imageUrl: station.artworkUrl,
-              fallbackIcon: Icons.radio_rounded,
-              borderRadius: MuseSpacing.borderRadiusSm,
-            ),
-            const SizedBox(width: MuseSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    station.name,
-                    style: textTheme.titleSmall,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    [
-                      if (station.country != null) station.country!,
-                      if (station.language != null) station.language!,
-                      if (station.codec != null && station.bitrateKbps != null)
-                        '${station.codec} ${station.bitrateKbps} kbps',
-                    ].join(' · '),
-                    style: textTheme.bodySmall,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: MuseSpacing.sm),
-            SourceBadge(
-              label: station.isPlayable ? 'Radio' : 'Offline',
-              accentColor: station.isPlayable ? radioColor : MuseColors.error,
-              compact: true,
-            ),
-            IconButton(
-              onPressed: onToggleSave,
-              icon: Icon(
-                isSaved
-                    ? Icons.bookmark_rounded
-                    : Icons.bookmark_border_rounded,
-                size: 19,
-                color: isSaved ? MuseColors.primary : MuseColors.textSecondary,
-              ),
-              tooltip: isSaved ? 'Saved station' : 'Save station',
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -1120,7 +1146,7 @@ class _EmptySearchState extends StatelessWidget {
           ),
           const SizedBox(height: MuseSpacing.xs),
           Text(
-            'Try another track, artist, country, language, or clear active source filters.',
+            'Try another song, artist, album, or reset active filters.',
             style: textTheme.bodySmall,
             textAlign: TextAlign.center,
           ),

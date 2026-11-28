@@ -4,7 +4,7 @@ A personal music streaming and discovery application built with Flutter,
 inspired by modern music players but with its own identity and a focus
 on intelligent discovery and personalized listening.
 
-> **Status: Phase 7 — Radio & Global Discovery** ✅
+> **Status: Phase 9 — Personalized Recommendations, Artist Profiles, Offline Downloads & Glass UI** ✅
 
 ---
 
@@ -80,12 +80,15 @@ lib/
 │   ├── playlists/presentation/  # Playlist dialogs, add-to-playlist sheet & PlaylistDetailScreen
 │   ├── artists/presentation/    # Artist detail sheet & follow actions
 │   ├── albums/presentation/     # Album detail sheet & save actions
-│   ├── recommendations/         # Recommendation engine (Phase 8)
+│   ├── recommendations/
+│   │   ├── data/                # LocalRecommendationEngine (zero-cost content scoring)
+│   │   ├── domain/              # UserTasteProfile, RecommendedTrack, RecommendationMix
+│   │   └── presentation/        # Reactive recommendationsProvider & Riverpod integration
 │   └── settings/presentation/   # Settings screen & API key configuration
 ├── data/
 │   ├── models/                  # Track, Artist, Album, RadioStation, Lyrics, SearchQuery
 │   ├── repositories/            # UnifiedSearchRepository & LyricsRepository
-│   ├── providers/               # Deezer, Audius, YouTube, Radio Browser, MusicBrainz + CAA, Jamendo, Local & Lyrics adapters
+│   ├── providers/               # Apple iTunes, Deezer, YouTube, Radio Browser, MusicBrainz + CAA, Jamendo, Local & Lyrics adapters
 │   └── services/                # App services
 └── shared/
     ├── state/                   # App providers & config/local library notifiers
@@ -120,7 +123,7 @@ flutter pub get
 # Accept Android licenses (if not already)
 flutter doctor --android-licenses
 
-# Deezer, Audius, Radio Browser, MusicBrainz + Cover Art Archive, and Lyrics work without any API key!
+# Apple iTunes, Deezer, Radio Browser, MusicBrainz + Cover Art Archive, and Lyrics work without any API key!
 # Optional YouTube Data API v3 key (or Jamendo Client ID) can be added in Settings at runtime or passed via --dart-define:
 flutter run -d android --dart-define=YOUTUBE_API_KEY=your_key --dart-define=JAMENDO_CLIENT_ID=your_id
 
@@ -147,9 +150,9 @@ flutter test
 | 5     | Music player & playback state management | ✅ Complete |
 | 6     | Library, favorites, playlists & history | ✅ Complete |
 | 7     | Radio & discovery | ✅ Complete |
-| 8     | Recommendation engine | 🔲 Next |
-| 9     | Optional Supabase synchronization | 🔲 |
-| 10    | Testing, optimization & final polish | 🔲 |
+| 8     | Local recommendation engine + Electro & habit discovery | ✅ Complete |
+| 9     | Obsidian Glass UI, Artist profiles, Infinite Queue & Offline Downloads | ✅ Complete |
+| 10    | Optional Supabase cloud sync, testing & final optimization | 🔲 Next |
 
 ## Design System
 

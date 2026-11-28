@@ -1,5 +1,9 @@
 /// Recommendations feature barrel.
 ///
-/// Content-based scoring engine and personalized mix views will be
-/// implemented here in Phase 8.
+/// Phase 8 provides local content-based taste profiling, track scoring,
+/// personalized mixes, and human-readable recommendation reasons.
 library;
+
+export 'data/recommendation_engine.dart';
+export 'domain/recommendation_models.dart';
+export 'presentation/recommendations_controller.dart';

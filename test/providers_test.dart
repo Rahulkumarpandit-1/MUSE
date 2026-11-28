@@ -703,104 +703,32 @@ void main() {
 
   group('HomeDiscoveryController', () {
     test(
-      'loads mainstream singer discovery cleanly without querying Jamendo or Audius',
+      'loads full-length songs via configured Music API without querying iTunes, Deezer, Jamendo, or Audius',
       () async {
-        SharedPreferences.setMockInitialValues({});
+        SharedPreferences.setMockInitialValues({
+          'muse_cfg_youtube_api_key': 'valid_test_key',
+        });
         final requestedHosts = <String>[];
         final mockClient = MockClient((request) async {
           requestedHosts.add(request.url.host);
-          if (request.url.host == 'api.deezer.com') {
+          if (request.url.host == 'www.googleapis.com' &&
+              request.url.path.endsWith('/search')) {
             return http.Response(
               jsonEncode({
-                'tracks': {
-                  'data': [
-                    {
-                      'id': 1,
-                      'title': 'Espresso',
-                      'preview': 'https://dz.cdn/espresso.mp3',
-                      'artist': {'id': 10, 'name': 'Sabrina Carpenter'},
-                      'album': {'id': 20, 'title': 'Short n Sweet'},
-                    },
-                  ],
-                },
-                'artists': {
-                  'data': [
-                    {
-                      'id': 10,
-                      'name': 'Sabrina Carpenter',
-                      'md5_image': 'abc123md5',
-                    },
-                  ],
-                },
-                'albums': {
-                  'data': [
-                    {
-                      'id': 20,
-                      'title': 'Short n Sweet',
-                      'artist': {'id': 10, 'name': 'Sabrina Carpenter'},
-                      'cover_big': 'https://dz.cdn/shortnsweet.jpg',
-                    },
-                  ],
-                },
-              }),
-              200,
-            );
-          }
-          return http.Response('{}', 404);
-        });
-
-        final container = ProviderContainer(
-          overrides: [
-            museHttpClientProvider.overrideWithValue(
-              MuseHttpClient(client: mockClient),
-            ),
-            homeAutoLoadProvider.overrideWithValue(false),
-          ],
-        );
-        addTearDown(container.dispose);
-
-        await container
-            .read(homeDiscoveryProvider.notifier)
-            .loadForFilter('All');
-        final state = container.read(homeDiscoveryProvider);
-
-        expect(state.isLoading, isFalse);
-        expect(state.liveTracks.length, 1);
-        expect(state.liveArtists.first.name, 'Sabrina Carpenter');
-        expect(
-          state.liveArtists.first.artworkUrl,
-          'https://e-cdns-images.dzcdn.net/images/artist/abc123md5/500x500-000000-80-0-0.jpg',
-        );
-        expect(state.liveAlbums.length, 1);
-        expect(
-          state.liveAlbums.first.artworkUrl,
-          'https://dz.cdn/shortnsweet.jpg',
-        );
-        expect(requestedHosts, isNot(contains('api.jamendo.com')));
-        expect(requestedHosts, isNot(contains('api.audius.co')));
-
-        // Offline search fallback gracefully falls back to a live playable track.
-        final resolved = await container
-            .read(homeDiscoveryProvider.notifier)
-            .resolveMockTrack(MockHomeCatalog.recommendedTracks.first);
-        expect(resolved.track?.isPlayable, isTrue);
-
-        // Now verify resolution when Deezer search returns real preview & art.
-        final liveResolveClient = MockClient((request) async {
-          if (request.url.host == 'api.deezer.com' &&
-              request.url.path == '/search/track') {
-            return http.Response(
-              jsonEncode({
-                'data': [
+                'items': [
                   {
-                    'id': 999,
-                    'title': 'Blinding Lights',
-                    'preview': 'https://cdnt-preview.dzcdn.net/blinding.mp3',
-                    'artist': {'id': 4050205, 'name': 'The Weeknd'},
-                    'album': {
-                      'id': 137217782,
-                      'title': 'After Hours',
-                      'cover_big': 'https://dz.cdn/after_hours.jpg',
+                    'id': {'videoId': 'yt_song_1'},
+                    'snippet': {
+                      'title': 'Sabrina Carpenter - Espresso (Official Audio)',
+                      'channelTitle': 'SabrinaCarpenterVEVO',
+                      'channelId': 'ch_sabrina',
+                      'publishedAt': '2024-04-12T00:00:00Z',
+                      'thumbnails': {
+                        'high': {
+                          'url':
+                              'https://i.ytimg.com/vi/yt_song_1/hqdefault.jpg',
+                        },
+                      },
                     },
                   },
                 ],
@@ -808,125 +736,16 @@ void main() {
               200,
             );
           }
-          return http.Response(jsonEncode({'data': []}), 200);
-        });
-        final resolveContainer = ProviderContainer(
-          overrides: [
-            museHttpClientProvider.overrideWithValue(
-              MuseHttpClient(client: liveResolveClient),
-            ),
-            homeAutoLoadProvider.overrideWithValue(false),
-          ],
-        );
-        addTearDown(resolveContainer.dispose);
-
-        final liveResolved = await resolveContainer
-            .read(homeDiscoveryProvider.notifier)
-            .resolveMockTrack(MockHomeCatalog.recommendedTracks.first);
-        expect(liveResolved.track, isNotNull);
-        expect(liveResolved.track?.isPlayable, isTrue);
-        expect(
-          liveResolved.track?.artworkUrl,
-          'https://dz.cdn/after_hours.jpg',
-        );
-        expect(
-          liveResolved.track?.primarySource?.streamUrl,
-          'https://cdnt-preview.dzcdn.net/blinding.mp3',
-        );
-      },
-    );
-
-    test(
-      'surfaces YouTube key warning and loads iTunes mainstream singers even when Deezer returns 0',
-      () async {
-        SharedPreferences.setMockInitialValues({
-          'muse_cfg_youtube_api_key': 'bad_key',
-        });
-        final requestedHosts = <String>[];
-        final mockClient = MockClient((request) async {
-          requestedHosts.add(request.url.host);
-          if (request.url.host == 'www.googleapis.com') {
+          if (request.url.host == 'www.googleapis.com' &&
+              request.url.path.endsWith('/videos')) {
             return http.Response(
               jsonEncode({
-                'error': {'message': 'API key not valid.'},
-              }),
-              403,
-            );
-          }
-          if (request.url.host == 'itunes.apple.com' &&
-              request.url.path.contains('/topsongs/')) {
-            return http.Response(
-              jsonEncode({
-                'feed': {
-                  'entry': [
-                    {
-                      'id': {
-                        'label':
-                            'https://music.apple.com/us/album/die-with-a-smile/1?i=1001',
-                        'attributes': {'im:id': '1001'},
-                      },
-                      'im:name': {'label': 'Die With A Smile'},
-                      'im:artist': {'label': 'Lady Gaga & Bruno Mars'},
-                      'im:collection': {
-                        'im:name': {'label': 'Single'},
-                      },
-                      'im:image': [
-                        {
-                          'label':
-                              'https://is1-ssl.mzstatic.com/art/170x170bb.png',
-                        },
-                      ],
-                      'category': {
-                        'attributes': {'label': 'Pop'},
-                      },
-                      'link': [
-                        {
-                          'attributes': {
-                            'im:assetType': 'preview',
-                            'type': 'audio/x-m4a',
-                            'href':
-                                'https://audio-ssl.itunes.apple.com/smile.m4a',
-                          },
-                        },
-                      ],
-                    },
-                  ],
-                },
-              }),
-              200,
-            );
-          }
-          if (request.url.host == 'itunes.apple.com' &&
-              request.url.path.contains('/topalbums/')) {
-            return http.Response(
-              jsonEncode({
-                'feed': {
-                  'entry': [
-                    {
-                      'id': {
-                        'attributes': {'im:id': '2001'},
-                      },
-                      'im:name': {'label': 'After Hours'},
-                      'im:artist': {'label': 'The Weeknd'},
-                      'im:image': [
-                        {
-                          'label':
-                              'https://is1-ssl.mzstatic.com/art/170x170bb.png',
-                        },
-                      ],
-                    },
-                  ],
-                },
-              }),
-              200,
-            );
-          }
-          if (request.url.host == 'api.deezer.com') {
-            return http.Response(
-              jsonEncode({
-                'tracks': {'data': []},
-                'artists': {'data': []},
-                'albums': {'data': []},
+                'items': [
+                  {
+                    'id': 'yt_song_1',
+                    'contentDetails': {'duration': 'PT2M55S'},
+                  },
+                ],
               }),
               200,
             );
@@ -950,16 +769,66 @@ void main() {
             .loadForFilter('All');
         final state = container.read(homeDiscoveryProvider);
 
-        expect(state.youtubeWarning, isNotNull);
+        expect(state.isLoading, isFalse);
+        expect(state.youtubeWarning, isNull);
         expect(state.liveTracks.length, 1);
-        expect(state.liveTracks.first.title, 'Die With A Smile');
-        expect(
-          state.liveTracks.first.artworkUrl,
-          'https://is1-ssl.mzstatic.com/art/600x600bb.jpg',
+        expect(state.liveTracks.first.title, 'Espresso');
+        expect(state.liveTracks.first.artistName, 'Sabrina Carpenter');
+        expect(state.liveArtists.first.name, 'Sabrina Carpenter');
+        expect(state.liveAlbums.length, 1);
+        expect(requestedHosts, isNot(contains('api.deezer.com')));
+        expect(requestedHosts, isNot(contains('itunes.apple.com')));
+        expect(requestedHosts, isNot(contains('api.jamendo.com')));
+        expect(requestedHosts, isNot(contains('api.audius.co')));
+
+        // Resolution finds matching live track smoothly.
+        final resolved = await container
+            .read(homeDiscoveryProvider.notifier)
+            .resolveMockTrack(MockHomeCatalog.recommendedTracks.first);
+        expect(resolved.track?.isPlayable, isTrue);
+      },
+    );
+
+    test(
+      'surfaces key warning when Music API returns an authorization error',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'muse_cfg_youtube_api_key': 'bad_key',
+        });
+        final requestedHosts = <String>[];
+        final mockClient = MockClient((request) async {
+          requestedHosts.add(request.url.host);
+          if (request.url.host == 'www.googleapis.com') {
+            return http.Response(
+              jsonEncode({
+                'error': {'message': 'API key not valid.'},
+              }),
+              403,
+            );
+          }
+          return http.Response('{}', 404);
+        });
+
+        final container = ProviderContainer(
+          overrides: [
+            museHttpClientProvider.overrideWithValue(
+              MuseHttpClient(client: mockClient),
+            ),
+            homeAutoLoadProvider.overrideWithValue(false),
+          ],
         );
-        expect(state.liveArtists.first.name, 'Lady Gaga & Bruno Mars');
-        expect(state.liveArtists.first.artworkUrl, isNotNull);
-        expect(state.liveAlbums.first.title, 'After Hours');
+        addTearDown(container.dispose);
+
+        await container.read(museConfigProvider.future);
+        await container
+            .read(homeDiscoveryProvider.notifier)
+            .loadForFilter('All');
+        final state = container.read(homeDiscoveryProvider);
+
+        expect(state.youtubeWarning, isNotNull);
+        expect(state.liveTracks, isEmpty);
+        expect(requestedHosts, isNot(contains('api.deezer.com')));
+        expect(requestedHosts, isNot(contains('itunes.apple.com')));
         expect(requestedHosts, isNot(contains('api.audius.co')));
       },
     );

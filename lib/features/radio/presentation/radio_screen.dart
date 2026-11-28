@@ -94,7 +94,7 @@ class _RadioScreenState extends ConsumerState<RadioScreen> {
     };
 
     return Scaffold(
-      backgroundColor: MuseColors.background,
+      backgroundColor: Colors.transparent,
       body: LayoutBuilder(
         builder: (context, constraints) {
           final isWide = constraints.maxWidth >= MuseSpacing.mediumBreakpoint;
@@ -105,7 +105,8 @@ class _RadioScreenState extends ConsumerState<RadioScreen> {
               SliverAppBar(
                 floating: true,
                 snap: true,
-                backgroundColor: MuseColors.background,
+                backgroundColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent,
                 toolbarHeight: MuseSpacing.appBarHeight,
                 titleSpacing: horizontalPadding,
                 title: Text('Radio', style: textTheme.headlineMedium),

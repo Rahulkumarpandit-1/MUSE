@@ -94,7 +94,11 @@ class PlayableItem {
   String get displaySourceLabel =>
       isPreviewClip ? '30s Preview' : providerType.displayName;
 
-  PlayableItem copyWith({String? artworkUrl}) {
+  PlayableItem copyWith({
+    String? artworkUrl,
+    String? album,
+    List<String>? genres,
+  }) {
     return PlayableItem(
       id: id,
       title: title,
@@ -102,7 +106,7 @@ class PlayableItem {
       providerType: providerType,
       availability: availability,
       accentColor: accentColor,
-      album: album,
+      album: album ?? this.album,
       duration: duration,
       artworkUrl: artworkUrl ?? this.artworkUrl,
       fallbackIcon: fallbackIcon,
@@ -112,7 +116,7 @@ class PlayableItem {
       externalUrl: externalUrl,
       licenseName: licenseName,
       attributionText: attributionText,
-      genres: genres,
+      genres: genres ?? this.genres,
       language: language,
       country: country,
       supportsBackgroundPlayback: supportsBackgroundPlayback,
@@ -150,9 +154,7 @@ class PlayableItem {
       providerType: providerType,
       availability: availability,
       accentColor: providerType.accentColor,
-      fallbackIcon: providerType == MusicProviderType.youtube
-          ? Icons.ondemand_video_rounded
-          : providerType == MusicProviderType.local
+      fallbackIcon: providerType == MusicProviderType.local
           ? Icons.folder_rounded
           : Icons.music_note_rounded,
       streamUrl: source?.streamUrl,
@@ -342,6 +344,9 @@ class PlayerState {
     this.volume = 0.8,
     this.shuffleEnabled = false,
     this.repeatMode = MuseRepeatMode.off,
+    this.infiniteQueueEnabled = true,
+    this.isLoadingInfiniteQueue = false,
+    this.externalSeekRevision = 0,
     this.likedIds = const {},
     this.errorMessage,
     this.activeBackend = ActivePlayerBackend.none,
@@ -356,6 +361,9 @@ class PlayerState {
   final double volume;
   final bool shuffleEnabled;
   final MuseRepeatMode repeatMode;
+  final bool infiniteQueueEnabled;
+  final bool isLoadingInfiniteQueue;
+  final int externalSeekRevision;
   final Set<String> likedIds;
   final String? errorMessage;
   final ActivePlayerBackend activeBackend;
@@ -400,6 +408,9 @@ class PlayerState {
     double? volume,
     bool? shuffleEnabled,
     MuseRepeatMode? repeatMode,
+    bool? infiniteQueueEnabled,
+    bool? isLoadingInfiniteQueue,
+    int? externalSeekRevision,
     Set<String>? likedIds,
     String? errorMessage,
     bool clearError = false,
@@ -415,9 +426,38 @@ class PlayerState {
       volume: volume ?? this.volume,
       shuffleEnabled: shuffleEnabled ?? this.shuffleEnabled,
       repeatMode: repeatMode ?? this.repeatMode,
+      infiniteQueueEnabled: infiniteQueueEnabled ?? this.infiniteQueueEnabled,
+      isLoadingInfiniteQueue:
+          isLoadingInfiniteQueue ?? this.isLoadingInfiniteQueue,
+      externalSeekRevision: externalSeekRevision ?? this.externalSeekRevision,
       likedIds: likedIds ?? this.likedIds,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       activeBackend: activeBackend ?? this.activeBackend,
     );
+  }
+}
+
+/// Song-centric UI helpers for [PlayableItem].
+extension PlayableItemUiX on PlayableItem {
+  /// Clean pill label without surfacing platform clutter like "YouTube".
+  String get uiBadgeLabel {
+    if (isLiveStream) return 'Live Radio';
+    if (isPreviewClip) return 'Preview';
+    if (providerType == MusicProviderType.local) return 'Local';
+    if (providerType == MusicProviderType.radioBrowser) return 'Radio';
+    // Hide "Song" badge for YouTube — it's the default, no need to badge it.
+    return '';
+  }
+
+  /// Whether to show the source badge at all.
+  bool get showBadge => uiBadgeLabel.isNotEmpty;
+
+  /// Header subtitle for Now Playing (album name when known, else concise context).
+  String get nowPlayingSubtitle {
+    final trimmedAlbum = album?.trim() ?? '';
+    if (trimmedAlbum.isNotEmpty) return trimmedAlbum;
+    if (isLiveStream) return 'Live Radio';
+    if (providerType == MusicProviderType.local) return 'Offline Audio';
+    return '';
   }
 }

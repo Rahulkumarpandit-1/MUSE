@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/muse_colors.dart';
 import '../../core/theme/muse_spacing.dart';
+import 'glass_container.dart';
 import 'muse_artwork.dart';
 import 'source_badge.dart';
 
@@ -58,15 +59,10 @@ class _MuseMediaCardState extends State<MuseMediaCard> {
           duration: const Duration(milliseconds: 180),
           width: widget.width,
           padding: const EdgeInsets.all(MuseSpacing.md),
-          decoration: BoxDecoration(
-            color: _hovered
-                ? MuseColors.surfaceElevated
-                : MuseColors.surfaceVariant,
+          decoration: museGlassCardDecoration(
+            hovered: _hovered,
+            accentColor: widget.accentColor,
             borderRadius: MuseSpacing.borderRadiusLg,
-            border: Border.all(
-              color: _hovered ? MuseColors.border : MuseColors.borderSubtle,
-              width: 1,
-            ),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -158,7 +154,10 @@ class _MuseMediaCardState extends State<MuseMediaCard> {
                     ? TextAlign.center
                     : TextAlign.start,
               ),
-              if (widget.sourceLabel != null && widget.sourceColor != null) ...[
+              if (widget.sourceLabel != null &&
+                  widget.sourceLabel!.isNotEmpty &&
+                  widget.sourceLabel != 'Song' &&
+                  widget.sourceColor != null) ...[
                 const SizedBox(height: MuseSpacing.sm),
                 SourceBadge(
                   label: widget.sourceLabel!,

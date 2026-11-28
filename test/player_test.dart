@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:muse/core/theme/theme.dart';
 import 'package:muse/data/models/lyrics.dart';
 import 'package:muse/data/models/music_source.dart';
+import 'package:muse/data/models/track.dart';
 import 'package:muse/data/providers/lyrics_provider.dart';
 import 'package:muse/features/player/data/audio_engine.dart';
 import 'package:muse/features/player/domain/playback_models.dart';
@@ -14,6 +15,7 @@ import 'package:muse/features/player/presentation/now_playing_screen.dart';
 import 'package:muse/features/player/presentation/player_controller.dart';
 import 'package:muse/features/player/presentation/queue_sheet.dart';
 import 'package:muse/shared/state/app_providers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _RecordingAudioEngine implements AudioEngine {
   final List<String> calls = [];
@@ -151,6 +153,10 @@ PlayableItem _makeAudioItem(String id, String title, {bool live = false}) {
 void main() {
   setUpAll(() {
     GoogleFonts.config.allowRuntimeFetching = false;
+  });
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
   });
 
   group('PlayerNotifier state & queue management', () {
@@ -333,6 +339,142 @@ void main() {
           const Duration(minutes: 3, seconds: 45),
         );
         expect(state.activeBackend, ActivePlayerBackend.youtubeEmbedded);
+      },
+    );
+
+    test(
+      'Infinite Queue prefetches related songs, deduplicates repeats, and advances past end',
+      () async {
+        final engine = _RecordingAudioEngine();
+        var fetchCalls = 0;
+
+        final container = ProviderContainer(
+          overrides: [
+            audioEngineProvider.overrideWithValue(engine),
+            infiniteQueueFetcherProvider.overrideWithValue(({
+              required seed,
+              required excludeKeys,
+            }) async {
+              fetchCalls++;
+              return [
+                const PlayableItem(
+                  id: 'yt_1',
+                  title: 'Seed Track',
+                  artist: 'Artist A',
+                  providerType: MusicProviderType.youtube,
+                  availability: PlaybackAvailability.embeddedPlayer,
+                  accentColor: MuseColors.primary,
+                  youtubeVideoId: 'vid_seed',
+                ),
+                const PlayableItem(
+                  id: 'yt_2',
+                  title: 'Next Autoplay Song',
+                  artist: 'Artist A',
+                  providerType: MusicProviderType.youtube,
+                  availability: PlaybackAvailability.embeddedPlayer,
+                  accentColor: MuseColors.primary,
+                  youtubeVideoId: 'vid_next_2',
+                ),
+                const PlayableItem(
+                  id: 'yt_3',
+                  title: 'Third Infinite Track',
+                  artist: 'Artist B',
+                  providerType: MusicProviderType.youtube,
+                  availability: PlaybackAvailability.embeddedPlayer,
+                  accentColor: MuseColors.primary,
+                  youtubeVideoId: 'vid_next_3',
+                ),
+              ];
+            }),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        const seed = PlayableItem(
+          id: 'yt_1',
+          title: 'Seed Track',
+          artist: 'Artist A',
+          providerType: MusicProviderType.youtube,
+          availability: PlaybackAvailability.embeddedPlayer,
+          accentColor: MuseColors.primary,
+          youtubeVideoId: 'vid_seed',
+        );
+
+        final notifier = container.read(playerProvider.notifier);
+        expect(container.read(playerProvider).infiniteQueueEnabled, isTrue);
+
+        await notifier.playItem(seed);
+        await Future<void>.delayed(Duration.zero);
+
+        final afterPrefetch = container.read(playerProvider);
+        expect(fetchCalls, 1);
+        expect(afterPrefetch.queue.map((e) => e.id).toList(), [
+          'yt_1',
+          'yt_2',
+          'yt_3',
+        ]);
+
+        // External completion on embedded song smoothly advances into prefetched queue.
+        await notifier.onExternalPlaybackEnded();
+        expect(container.read(playerProvider).currentItem?.id, 'yt_2');
+
+        // Turning Infinite Queue off prevents additional autoplay fetches on manual skip past end.
+        await notifier.skipToIndex(2);
+        await Future<void>.delayed(Duration.zero);
+        notifier.toggleInfiniteQueue();
+        expect(container.read(playerProvider).infiniteQueueEnabled, isFalse);
+
+        final prevLength = container.read(playerProvider).queue.length;
+        await notifier.skipToNext();
+        expect(container.read(playerProvider).queue.length, prevLength);
+      },
+    );
+
+    test(
+      'playSomething shuffles playable tracks and starts playback cleanly',
+      () async {
+        final engine = _RecordingAudioEngine();
+        final container = ProviderContainer(
+          overrides: [audioEngineProvider.overrideWithValue(engine)],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(playerProvider.notifier);
+        final pool = [
+          const Track(
+            id: 'ps_1',
+            title: 'Electro Pulse',
+            artistName: 'Nova',
+            sources: [
+              TrackSource(
+                providerType: MusicProviderType.jamendo,
+                providerTrackId: '1',
+                availability: PlaybackAvailability.directAudio,
+                streamUrl: 'https://cdn.example/1.mp3',
+                supportsBackgroundPlayback: true,
+              ),
+            ],
+          ),
+          const Track(
+            id: 'ps_2',
+            title: 'Metadata Skip',
+            artistName: 'Nobody',
+            sources: [
+              TrackSource(
+                providerType: MusicProviderType.musicBrainz,
+                providerTrackId: '2',
+                availability: PlaybackAvailability.metadataOnly,
+              ),
+            ],
+          ),
+        ];
+
+        final started = await notifier.playSomething(pool);
+        expect(started, isTrue);
+        final state = container.read(playerProvider);
+        expect(state.currentItem?.id, 'ps_1');
+        expect(state.queue.length, 1);
+        expect(state.isPlaying, isTrue);
       },
     );
   });

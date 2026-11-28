@@ -6,11 +6,12 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
 import '../../../shared/state/app_providers.dart';
+import '../../../shared/widgets/glass_container.dart';
 import '../../../shared/widgets/source_badge.dart';
 import 'api_keys_dialog.dart';
 
-/// Settings screen showing live provider configuration status, local API
-/// key configuration (never hardcoded), and local library import actions.
+/// Settings screen showing active music integrations, API key management,
+/// and local library configuration.
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
@@ -29,165 +30,160 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       backgroundColor: MuseColors.background,
       appBar: AppBar(
         title: Text('Settings', style: textTheme.headlineMedium),
-        backgroundColor: MuseColors.background,
+        backgroundColor: Colors.transparent,
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(MuseSpacing.lg),
-        children: [
-          _SettingsGroup(
-            title: 'Music Providers (Phase 4 Live)',
-            children: [
-              const _SettingsRow(
-                icon: Icons.music_note_rounded,
-                title: 'Apple iTunes (Global Singers & 30s Previews)',
-                subtitle:
-                    'Mainstream singers, albums, 600×600 art & M4A previews · works worldwide key-free',
-                badgeLabel: 'Live · Keyless',
-                badgeColor: MuseColors.success,
-              ),
-              const _SettingsRow(
-                icon: Icons.album_rounded,
-                title: 'Deezer Catalog (Regional Previews)',
-                subtitle:
-                    'Additional mainstream catalog where regionally available · no key required',
-                badgeLabel: 'Live · Keyless',
-                badgeColor: MuseColors.success,
-              ),
-              const _SettingsRow(
-                icon: Icons.radio_rounded,
-                title: 'Radio Browser',
-                subtitle: 'Live global stations · no API key required',
-                badgeLabel: 'Live · Ready',
-                badgeColor: MuseColors.success,
-              ),
-              const _SettingsRow(
-                icon: Icons.album_outlined,
-                title: 'MusicBrainz + Cover Art Archive',
-                subtitle:
-                    'Rate-limited 1 req/s metadata & album covers · no key required',
-                badgeLabel: 'Live · Cached',
-                badgeColor: MuseColors.success,
-              ),
-              _SettingsRow(
-                icon: Icons.folder_open_rounded,
-                title: 'Local Music Library',
-                subtitle:
-                    'Personal MP3/FLAC/M4A/OGG files with ID3/Vorbis tags',
-                badgeLabel: '$localCount track(s)',
-                badgeColor: MuseColors.primary,
-                onTap: () =>
-                    ref.read(localLibraryProvider.notifier).importAudioFiles(),
-              ),
-              _SettingsRow(
-                icon: Icons.play_circle_outline_rounded,
-                title: 'YouTube Data API v3',
-                subtitle:
-                    'Optional: paste AIza... key from Google Cloud → Credentials for full videos',
-                badgeLabel: config.hasYoutubeKey
-                    ? 'Configured'
-                    : 'Optional Key',
-                badgeColor: config.hasYoutubeKey
-                    ? MuseColors.success
-                    : MuseColors.textSecondary,
-                onTap: () => showApiKeysDialog(context, ref),
-              ),
-              _SettingsRow(
-                icon: Icons.eco_outlined,
-                title: 'Jamendo (Indie & CC Section)',
-                subtitle: 'Creative Commons audio only (kept out of main Home)',
-                badgeLabel: config.hasJamendoKey
-                    ? 'Configured'
-                    : 'Optional Key',
-                badgeColor: config.hasJamendoKey
-                    ? MuseColors.success
-                    : MuseColors.textSecondary,
-                onTap: () => showApiKeysDialog(context, ref),
-              ),
-            ],
-          ),
-          const SizedBox(height: MuseSpacing.md),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              onPressed: () => showApiKeysDialog(context, ref),
-              icon: const Icon(Icons.key_rounded, size: 18),
-              label: const Text('Configure YouTube & Jamendo Keys'),
+      body: MuseAmbientBackdrop(
+        child: ListView(
+          padding: const EdgeInsets.all(MuseSpacing.lg),
+          children: [
+            _SettingsGroup(
+              title: 'Active Music Sources',
+              children: [
+                _SettingsRow(
+                  icon: Icons.music_note_rounded,
+                  title: 'Songs Stream Engine',
+                  subtitle:
+                      'Powered by your Music Data API v3 key for full-length songs',
+                  badgeLabel: config.hasYoutubeKey
+                      ? 'Configured'
+                      : 'Add API Key',
+                  badgeColor: config.hasYoutubeKey
+                      ? MuseColors.success
+                      : MuseColors.warning,
+                  onTap: () => showApiKeysDialog(context, ref),
+                ),
+                const _SettingsRow(
+                  icon: Icons.radio_rounded,
+                  title: 'Radio Browser',
+                  subtitle: 'Live global stations · no API key required',
+                  badgeLabel: 'Live · Ready',
+                  badgeColor: MuseColors.success,
+                ),
+                _SettingsRow(
+                  icon: Icons.folder_open_rounded,
+                  title: 'Local Music Library',
+                  subtitle:
+                      'Personal MP3/FLAC/M4A/OGG files with ID3/Vorbis tags',
+                  badgeLabel: '$localCount track(s)',
+                  badgeColor: MuseColors.primary,
+                  onTap: () => ref
+                      .read(localLibraryProvider.notifier)
+                      .importAudioFiles(),
+                ),
+                _SettingsRow(
+                  icon: Icons.eco_outlined,
+                  title: 'Indie & Creative Commons Section',
+                  subtitle: 'Dedicated archive kept separate from main Home',
+                  badgeLabel: config.hasJamendoKey ? 'Configured' : 'Optional',
+                  badgeColor: config.hasJamendoKey
+                      ? MuseColors.success
+                      : MuseColors.textSecondary,
+                  onTap: () => showApiKeysDialog(context, ref),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: MuseSpacing.xl),
-          const _SettingsGroup(
-            title: 'Multi-Provider Lyrics (Active)',
-            children: [
-              _SettingsRow(
-                icon: Icons.lyrics_outlined,
-                title: 'Automatic Lyrics Fallback Chain',
-                subtitle:
-                    '1. Embedded file tags  →  2. LRCLIB (synced/plain)  →  3. lyrics.ovh',
-                badgeLabel: 'Active · 3 Sources',
-                badgeColor: MuseColors.secondary,
+            const SizedBox(height: MuseSpacing.md),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: () => showApiKeysDialog(context, ref),
+                icon: const Icon(Icons.key_rounded, size: 18),
+                label: const Text('Manage Stream API Keys'),
               ),
-            ],
-          ),
-          const SizedBox(height: MuseSpacing.xl),
-          const _SettingsGroup(
-            title: 'Playback & Upcoming Phases',
-            children: [
-              _SettingsRow(
-                icon: Icons.audiotrack_rounded,
-                title: 'Audio Playback Engine (just_audio + audio_service)',
-                subtitle:
-                    'Active for iTunes/Deezer previews, Radio & Local audio; official embed for YouTube',
-                badgeLabel: 'Active',
-                badgeColor: MuseColors.success,
-              ),
-              _SettingsRow(
-                icon: Icons.storage_rounded,
-                title: 'SQLite Personal Library & History',
-                subtitle:
-                    'Normalized local storage for likes, playlists, albums, artists & history',
-                badgeLabel: 'Active',
-                badgeColor: MuseColors.success,
-              ),
-              _SettingsRow(
-                icon: Icons.radio_rounded,
-                title: 'Radio & Discovery Engine',
-                subtitle:
-                    'Artist radio, genre/language/country radio & Radio Browser stations',
-                badgeLabel: 'Active',
-                badgeColor: MuseColors.success,
-              ),
-              _SettingsRow(
-                icon: Icons.auto_awesome_outlined,
-                title: 'Local Recommendation Engine',
-                subtitle: 'Content-based scoring computed locally at zero cost',
-                badgeLabel: 'Phase 8',
-                badgeColor: MuseColors.secondary,
-              ),
-              _SettingsRow(
-                icon: Icons.cloud_sync_outlined,
-                title: 'Supabase Cloud Sync (Optional)',
-                subtitle: 'Sync library & playlists between Android & Windows',
-                badgeLabel: 'Phase 9',
-                badgeColor: MuseColors.tertiary,
-              ),
-            ],
-          ),
-          const SizedBox(height: MuseSpacing.xl),
-          const _SettingsGroup(
-            title: 'About',
-            children: [
-              _SettingsRow(
-                icon: Icons.info_outline_rounded,
-                title: '${AppStrings.appName} v${AppStrings.appVersion}',
-                subtitle:
-                    'Phase 7 — Artist, genre, language, country radio & live stations',
-                badgeLabel: 'Active',
-                badgeColor: MuseColors.success,
-              ),
-            ],
-          ),
-          const SizedBox(height: MuseSpacing.huge),
-        ],
+            ),
+            const SizedBox(height: MuseSpacing.xl),
+            const _SettingsGroup(
+              title: 'Lyrics & Discovery',
+              children: [
+                _SettingsRow(
+                  icon: Icons.lyrics_outlined,
+                  title: 'Automatic Lyrics Fallback Chain',
+                  subtitle:
+                      '1. Embedded file tags  →  2. LRCLIB (synced/plain)  →  3. lyrics.ovh',
+                  badgeLabel: 'Active · 3 Sources',
+                  badgeColor: MuseColors.secondary,
+                ),
+                _SettingsRow(
+                  icon: Icons.all_inclusive_rounded,
+                  title: 'Infinite Queue Autoplay',
+                  subtitle:
+                      'Automatically queues similar songs before your current playlist finishes',
+                  badgeLabel: 'Active',
+                  badgeColor: MuseColors.primary,
+                ),
+              ],
+            ),
+            const SizedBox(height: MuseSpacing.xl),
+            const _SettingsGroup(
+              title: 'Playback & Personal Library',
+              children: [
+                _SettingsRow(
+                  icon: Icons.audiotrack_rounded,
+                  title: 'Hybrid Audio Engine',
+                  subtitle:
+                      'Active across Radio, Local audio & synced full-length song streams',
+                  badgeLabel: 'Active',
+                  badgeColor: MuseColors.success,
+                ),
+                _SettingsRow(
+                  icon: Icons.storage_rounded,
+                  title: 'SQLite Personal Library & History',
+                  subtitle:
+                      'Normalized local storage for likes, playlists, albums, artists & history',
+                  badgeLabel: 'Active',
+                  badgeColor: MuseColors.success,
+                ),
+                _SettingsRow(
+                  icon: Icons.radio_rounded,
+                  title: 'Radio & Discovery Engine',
+                  subtitle:
+                      'Artist radio, genre/language/country radio & Radio Browser stations',
+                  badgeLabel: 'Active',
+                  badgeColor: MuseColors.success,
+                ),
+                _SettingsRow(
+                  icon: Icons.auto_awesome_outlined,
+                  title: 'Local Recommendation Engine',
+                  subtitle:
+                      'Content-based scoring computed locally at zero cost',
+                  badgeLabel: 'Active',
+                  badgeColor: MuseColors.success,
+                ),
+                _SettingsRow(
+                  icon: Icons.download_for_offline_outlined,
+                  title: 'Offline Downloads & Cache',
+                  subtitle:
+                      'Save Creative Commons & direct-audio tracks locally + instant home cache',
+                  badgeLabel: 'Active',
+                  badgeColor: MuseColors.secondary,
+                ),
+                _SettingsRow(
+                  icon: Icons.cloud_sync_outlined,
+                  title: 'Supabase Cloud Sync (Optional)',
+                  subtitle:
+                      'Sync library & playlists between Android & Windows',
+                  badgeLabel: 'Phase 10',
+                  badgeColor: MuseColors.tertiary,
+                ),
+              ],
+            ),
+            const SizedBox(height: MuseSpacing.xl),
+            const _SettingsGroup(
+              title: 'About',
+              children: [
+                _SettingsRow(
+                  icon: Icons.info_outline_rounded,
+                  title: '${AppStrings.appName} v${AppStrings.appVersion}',
+                  subtitle:
+                      'Phase 9 — Artist profiles, Electro recommendations, offline downloads & glass UI',
+                  badgeLabel: 'Active',
+                  badgeColor: MuseColors.success,
+                ),
+              ],
+            ),
+            const SizedBox(height: MuseSpacing.huge),
+          ],
+        ),
       ),
     );
   }
@@ -209,10 +205,8 @@ class _SettingsGroup extends StatelessWidget {
           child: Text(title, style: Theme.of(context).textTheme.titleMedium),
         ),
         Container(
-          decoration: BoxDecoration(
-            color: MuseColors.surfaceVariant,
+          decoration: museGlassCardDecoration(
             borderRadius: MuseSpacing.borderRadiusLg,
-            border: Border.all(color: MuseColors.borderSubtle),
           ),
           child: Column(
             children: [
@@ -227,6 +221,8 @@ class _SettingsGroup extends StatelessWidget {
     );
   }
 }
+
+// ── End settings row ──
 
 class _SettingsRow extends StatelessWidget {
   const _SettingsRow({

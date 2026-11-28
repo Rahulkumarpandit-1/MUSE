@@ -107,6 +107,69 @@ class DeezerProvider implements SearchableMusicProvider {
     return _searchTracks(q, limit: limit.toString());
   }
 
+  /// Fetches full tracks for a Deezer album ID.
+  Future<List<Track>> fetchAlbumTracks(
+    String providerAlbumId, {
+    String? albumTitle,
+    String? artworkUrl,
+  }) async {
+    final cleanId = providerAlbumId.replaceFirst('dz_alb_', '').trim();
+    if (cleanId.isEmpty) return const [];
+    final uri = Uri.https(_host, '/album/$cleanId');
+    final json = await httpClient.getJsonMap(
+      uri,
+      providerName: displayName,
+      cacheTtl: _cacheTtl,
+      rateLimiter: _rateLimiter,
+    );
+    final resolvedTitle = albumTitle ?? _nonEmpty(json['title']);
+    final resolvedCover =
+        artworkUrl ??
+        _nonEmpty(json['cover_big'] ?? json['cover_medium'] ?? json['cover']);
+    final rawTracks = (json['tracks'] as Map<String, dynamic>?)?['data'];
+    final parsed = _parseTracks(rawTracks);
+    if (resolvedTitle == null && resolvedCover == null) return parsed;
+    return [
+      for (final t in parsed)
+        t.copyWith(
+          albumTitle: t.albumTitle ?? resolvedTitle,
+          artworkUrl: t.artworkUrl ?? resolvedCover,
+        ),
+    ];
+  }
+
+  /// Fetches Deezer top tracks + albums for an artist ID.
+  Future<({List<Track> tracks, List<Album> albums})> fetchArtistDiscography(
+    String providerArtistId,
+  ) async {
+    final cleanId = providerArtistId.replaceFirst('dz_art_', '').trim();
+    if (cleanId.isEmpty) {
+      return (tracks: const <Track>[], albums: const <Album>[]);
+    }
+    final results = await Future.wait([
+      httpClient
+          .getJsonMap(
+            Uri.https(_host, '/artist/$cleanId/top', {'limit': '25'}),
+            providerName: displayName,
+            cacheTtl: _cacheTtl,
+            rateLimiter: _rateLimiter,
+          )
+          .catchError((_) => const <String, dynamic>{}),
+      httpClient
+          .getJsonMap(
+            Uri.https(_host, '/artist/$cleanId/albums', {'limit': '25'}),
+            providerName: displayName,
+            cacheTtl: _cacheTtl,
+            rateLimiter: _rateLimiter,
+          )
+          .catchError((_) => const <String, dynamic>{}),
+    ]);
+    return (
+      tracks: _parseTracks(results[0]['data']),
+      albums: _parseAlbums(results[1]['data']),
+    );
+  }
+
   Future<List<Track>> _searchTracks(String q, {required String limit}) async {
     final uri = Uri.https(_host, '/search/track', {'q': q, 'limit': limit});
     final json = await httpClient.getJsonMap(

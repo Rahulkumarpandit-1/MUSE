@@ -10,6 +10,7 @@ import '../../../data/models/artist.dart';
 import '../../../data/models/music_source.dart';
 import '../../../data/models/track.dart';
 import '../../../shared/state/app_providers.dart';
+import '../../../shared/widgets/glass_container.dart';
 import '../../../shared/widgets/lyrics_sheet.dart';
 import '../../../shared/widgets/media_card.dart';
 import '../../../shared/widgets/muse_artwork.dart';
@@ -17,6 +18,8 @@ import '../../../shared/widgets/section_header.dart';
 import '../../../shared/widgets/track_list_tile.dart';
 import '../../albums/presentation/album_detail_sheet.dart';
 import '../../artists/presentation/artist_detail_sheet.dart';
+import '../../downloads/presentation/download_controller.dart';
+import '../../downloads/presentation/downloads_screen.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_controller.dart';
 import '../../player/domain/playback_models.dart';
@@ -24,12 +27,13 @@ import '../../player/presentation/player_controller.dart';
 import '../../playlists/presentation/playlist_dialogs.dart';
 import '../../radio/domain/radio_models.dart';
 import '../../radio/presentation/radio_controller.dart';
+import '../../recommendations/recommendations.dart';
 import '../../settings/presentation/api_keys_dialog.dart';
 import '../data/mock_home_data.dart';
 import 'home_controller.dart';
 import 'home_providers.dart';
 
-/// Home screen — personalized discovery landing page.
+/// Home screen — clean grid-structured personalized discovery landing page.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
@@ -41,13 +45,19 @@ class HomeScreen extends ConsumerWidget {
     final playerNotifier = ref.read(playerProvider.notifier);
     final libSnapshot =
         ref.watch(libraryControllerProvider).value ?? const LibrarySnapshot();
+    final dlState = ref.watch(downloadControllerProvider);
     final recentRealTracks = libSnapshot.recentUniqueTracks;
     final homeDiscovery = ref.watch(homeDiscoveryProvider);
+    final recommendations = ref.watch(recommendationsProvider);
+    final globalChartsAsync = ref.watch(globalTopSongsProvider);
     final config = ref.watch(museConfigProvider).value ?? const MuseConfig();
     final liveTracks = homeDiscovery.liveTracks;
     final liveArtists = homeDiscovery.liveArtists;
     final liveAlbums = homeDiscovery.liveAlbums;
     final playableLiveTracks = liveTracks.where((t) => t.isPlayable).toList();
+    final chartTopSongs = globalChartsAsync.value?.topSongs ?? const <Track>[];
+    final chartElectroSongs =
+        globalChartsAsync.value?.electroSongs ?? const <Track>[];
     final isLiveHome = ref.read(homeAutoLoadProvider);
 
     final filteredTracks = selectedFilter == 'All'
@@ -121,6 +131,59 @@ class HomeScreen extends ConsumerWidget {
         );
     }
 
+    Future<void> playSomething() async {
+      final pool = <Track>[
+        ...recommendations.rankedTracks.map((r) => r.track),
+        ...playableLiveTracks,
+        ...chartTopSongs,
+        ...chartElectroSongs,
+        ...libSnapshot.likedTracks.map((e) => e.track),
+      ];
+      final started = await playerNotifier.playSomething(pool);
+      if (started) return;
+
+      if (MockHomeCatalog.recommendedTracks.isNotEmpty) {
+        await playMockLive(MockHomeCatalog.recommendedTracks.first);
+      }
+    }
+
+    Future<void> playElectroMix() async {
+      final electroMix = recommendations.mixes
+          .where((m) => m.id == 'rec_electro')
+          .firstOrNull;
+      if (electroMix != null && electroMix.tracks.isNotEmpty) {
+        final queue = electroMix.tracks
+            .where((t) => t.isPlayable)
+            .map(PlayableItem.fromTrack)
+            .toList();
+        if (queue.isNotEmpty) {
+          await playerNotifier.playQueue(queue);
+          return;
+        }
+      }
+      if (chartElectroSongs.isNotEmpty) {
+        final queue = chartElectroSongs.map(PlayableItem.fromTrack).toList();
+        await playerNotifier.playQueue(queue);
+        return;
+      }
+      ref.read(homeFilterProvider.notifier).select('Electronic');
+      if (isLiveHome) {
+        await ref
+            .read(homeDiscoveryProvider.notifier)
+            .loadForFilter('Electronic', forceRefresh: true);
+        final updated = ref.read(homeDiscoveryProvider).liveTracks;
+        final playable = updated
+            .where((t) => t.isPlayable)
+            .map(PlayableItem.fromTrack)
+            .toList();
+        if (playable.isNotEmpty) {
+          await playerNotifier.playQueue(playable);
+          return;
+        }
+      }
+      await playSomething();
+    }
+
     void handleTrackTap(MockTrack track) {
       playMockLive(track);
     }
@@ -166,13 +229,23 @@ class HomeScreen extends ConsumerWidget {
           return track.artworkUrl;
         }
       }
+      for (final track in chartTopSongs) {
+        if (track.artworkUrl != null &&
+            track.artworkUrl!.isNotEmpty &&
+            track.genres.any(
+              (g) => g.toLowerCase().contains(genre.toLowerCase()),
+            )) {
+          return track.artworkUrl;
+        }
+      }
       if (fallbackIndex < liveAlbums.length &&
           liveAlbums[fallbackIndex].artworkUrl != null) {
         return liveAlbums[fallbackIndex].artworkUrl;
       }
-      final tracksWithArt = liveTracks
-          .where((t) => (t.artworkUrl ?? '').isNotEmpty)
-          .toList();
+      final tracksWithArt = [
+        ...liveTracks,
+        ...chartTopSongs,
+      ].where((t) => (t.artworkUrl ?? '').isNotEmpty).toList();
       if (tracksWithArt.isNotEmpty) {
         return tracksWithArt[fallbackIndex % tracksWithArt.length].artworkUrl;
       }
@@ -187,14 +260,9 @@ class HomeScreen extends ConsumerWidget {
                   id: t.id,
                   title: t.title,
                   subtitle: t.artistName,
-                  accentColor:
-                      t.primarySource?.providerType.accentColor ??
-                      MuseColors.primary,
+                  accentColor: MuseColors.primary,
                   imageUrl: t.artworkUrl,
-                  fallbackIcon:
-                      t.primarySource?.providerType == MusicProviderType.youtube
-                      ? Icons.ondemand_video_rounded
-                      : Icons.music_note_rounded,
+                  fallbackIcon: Icons.music_note_rounded,
                   onTap: () => playRealTrack(t),
                 ),
               )
@@ -217,13 +285,12 @@ class HomeScreen extends ConsumerWidget {
               .toList();
 
     return Scaffold(
-      backgroundColor: MuseColors.background,
+      backgroundColor: Colors.transparent,
       body: LayoutBuilder(
         builder: (context, constraints) {
           final width = constraints.maxWidth;
           final isWide = width >= MuseSpacing.mediumBreakpoint;
           final horizontalPadding = isWide ? MuseSpacing.xxl : MuseSpacing.lg;
-          final cardWidth = isWide ? 172.0 : 154.0;
 
           return CustomScrollView(
             slivers: [
@@ -231,7 +298,8 @@ class HomeScreen extends ConsumerWidget {
               SliverAppBar(
                 floating: true,
                 snap: true,
-                backgroundColor: MuseColors.background,
+                backgroundColor: Colors.transparent,
+                surfaceTintColor: Colors.transparent,
                 toolbarHeight: 68,
                 titleSpacing: horizontalPadding,
                 title: Column(
@@ -248,6 +316,14 @@ class HomeScreen extends ConsumerWidget {
                   ],
                 ),
                 actions: [
+                  if (config.hasYoutubeKey)
+                    IconButton(
+                      icon: const Icon(Icons.refresh_rounded),
+                      tooltip: 'Refresh discovery',
+                      onPressed: () => ref
+                          .read(homeDiscoveryProvider.notifier)
+                          .loadForFilter(selectedFilter, forceRefresh: true),
+                    ),
                   IconButton(
                     icon: const Icon(Icons.history_rounded),
                     tooltip: 'Listening history',
@@ -301,7 +377,17 @@ class HomeScreen extends ConsumerWidget {
                       const SizedBox(height: MuseSpacing.lg),
                     ],
 
-                    // ── Quick Picks Grid ───────────────────
+                    // ── Play Something Discovery Hero ───────
+                    _PlaySomethingCard(
+                      tasteSummary: recommendations.profile.topGenres.isNotEmpty
+                          ? 'Tailored around ${recommendations.profile.topGenres.take(2).join(' & ')} · Electro & fresh hits'
+                          : 'Unsure what to play first? Start a tailored mix in one tap',
+                      onPlaySomething: playSomething,
+                      onPlayElectro: playElectroMix,
+                    ),
+                    const SizedBox(height: MuseSpacing.lg),
+
+                    // ── Quick Picks 2-Column Grid ──────────
                     _QuickPicksGrid(
                       entries: quickPickEntries,
                       availableWidth: width - (horizontalPadding * 2),
@@ -309,12 +395,12 @@ class HomeScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: MuseSpacing.xxl),
 
-                    // ── Recently Played ────────────────────
+                    // ── Recently Played (Clean Grid) ───────
                     MuseSectionHeader(
                       title: 'Recently Played',
                       subtitle: recentRealTracks.isNotEmpty
-                          ? 'Saved listening history across sessions'
-                          : 'Jump back into recent sessions',
+                          ? 'Jump right back into your last sessions'
+                          : 'Popular picks ready to explore',
                       actionLabel: recentRealTracks.isNotEmpty
                           ? 'History'
                           : 'Library',
@@ -326,25 +412,18 @@ class HomeScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: MuseSpacing.md),
                     if (recentRealTracks.isNotEmpty)
-                      _HorizontalMediaStrip(
-                        height: cardWidth + 88,
-                        itemCount: recentRealTracks.length,
+                      _StructuredCardGrid(
+                        availableWidth: width - (horizontalPadding * 2),
+                        itemCount: recentRealTracks.take(4).length,
                         itemBuilder: (i) {
                           final track = recentRealTracks[i];
-                          final primary = track.primarySource;
-                          return MuseMediaCard(
-                            width: cardWidth,
+                          return _SquareGridCard(
                             title: track.title,
                             subtitle: track.artistName,
                             accentColor:
-                                primary?.providerType.accentColor ??
+                                track.primarySource?.providerType.accentColor ??
                                 MuseColors.primary,
                             imageUrl: track.artworkUrl,
-                            sourceLabel:
-                                primary?.providerType.displayName ?? 'History',
-                            sourceColor:
-                                primary?.providerType.accentColor ??
-                                MuseColors.primary,
                             onTap: () {
                               final queue = recentRealTracks
                                   .where((t) => t.isPlayable)
@@ -359,60 +438,85 @@ class HomeScreen extends ConsumerWidget {
                         },
                       )
                     else
-                      _HorizontalMediaStrip(
-                        height: cardWidth + 88,
-                        itemCount: MockHomeCatalog.recentlyPlayed.length,
+                      _StructuredCardGrid(
+                        availableWidth: width - (horizontalPadding * 2),
+                        itemCount: MockHomeCatalog.recentlyPlayed
+                            .take(4)
+                            .length,
                         itemBuilder: (i) {
                           final item = MockHomeCatalog.recentlyPlayed[i];
-                          return MuseMediaCard(
-                            width: cardWidth,
+                          return _SquareGridCard(
                             title: item.title,
                             subtitle: item.subtitle,
                             accentColor: item.coverColor,
                             imageUrl: artworkForGenre(item.genre, i),
                             fallbackIcon: item.coverIcon,
-                            sourceLabel: item.source.label,
-                            sourceColor: item.source.accentColor,
                             onTap: () => handleCollectionTap(item),
                           );
                         },
                       ),
                     const SizedBox(height: MuseSpacing.xxl),
 
-                    // ── Personalized Mixes ─────────────────
+                    // ── Personalized Mixes Grid ────────────
                     MuseSectionHeader(
                       title: 'Personalized Mixes',
-                      subtitle: selectedFilter == 'All'
-                          ? 'Curated for your listening mood'
-                          : 'Filtered by $selectedFilter',
+                      subtitle: recommendations.profile.hasSignals
+                          ? 'Electro mixes & daily sets tuned from your listening habits'
+                          : (selectedFilter == 'All'
+                                ? 'For You, Electro & New Discoveries'
+                                : 'Filtered by $selectedFilter'),
                       actionLabel: selectedFilter == 'All' ? null : 'Reset',
                       onAction: selectedFilter == 'All'
                           ? null
                           : () => ref.read(homeFilterProvider.notifier).reset(),
                     ),
                     const SizedBox(height: MuseSpacing.md),
-                    if (filteredMixes.isEmpty)
+                    if (recommendations.mixes.isNotEmpty)
+                      _StructuredCardGrid(
+                        availableWidth: width - (horizontalPadding * 2),
+                        itemCount: recommendations.mixes.length,
+                        itemBuilder: (i) {
+                          final mix = recommendations.mixes[i];
+                          return _SquareGridCard(
+                            title: mix.title,
+                            subtitle: mix.subtitle,
+                            accentColor: mix.accentColor,
+                            imageUrl: mix.artworkUrl,
+                            fallbackIcon: mix.icon,
+                            badgeLabel: mix.badgeLabel,
+                            onTap: () {
+                              if (mix.tracks.isEmpty) return;
+                              final queue = mix.tracks
+                                  .where((t) => t.isPlayable)
+                                  .map(PlayableItem.fromTrack)
+                                  .toList();
+                              playerNotifier.playItem(
+                                PlayableItem.fromTrack(mix.tracks.first),
+                                queue: queue,
+                              );
+                            },
+                          );
+                        },
+                      )
+                    else if (filteredMixes.isEmpty)
                       _EmptyFilterNotice(
                         filter: selectedFilter,
                         onReset: () =>
                             ref.read(homeFilterProvider.notifier).reset(),
                       )
                     else
-                      _HorizontalMediaStrip(
-                        height: cardWidth + 88,
+                      _StructuredCardGrid(
+                        availableWidth: width - (horizontalPadding * 2),
                         itemCount: filteredMixes.length,
                         itemBuilder: (i) {
                           final mix = filteredMixes[i];
-                          return MuseMediaCard(
-                            width: cardWidth,
+                          return _SquareGridCard(
                             title: mix.title,
                             subtitle: mix.subtitle,
                             accentColor: mix.coverColor,
                             imageUrl: artworkForGenre(mix.genre, i + 2),
                             fallbackIcon: mix.coverIcon,
                             badgeLabel: mix.badgeText,
-                            sourceLabel: mix.source.label,
-                            sourceColor: mix.source.accentColor,
                             onTap: () => handleCollectionTap(mix),
                           );
                         },
@@ -422,9 +526,11 @@ class HomeScreen extends ConsumerWidget {
                     // ── Recommended Tracks ─────────────────
                     MuseSectionHeader(
                       title: 'Recommended Tracks',
-                      subtitle: liveTracks.isNotEmpty
-                          ? 'Global English Pop & R&B singers · ${config.hasYoutubeKey ? "Full YouTube + 30s Previews" : "Apple iTunes Charts & 30s Previews"}'
-                          : 'Global English Pop & R&B highlights',
+                      subtitle: recommendations.rankedTracks.isNotEmpty
+                          ? (recommendations.profile.hasSignals
+                                ? 'Tuned to ${recommendations.profile.topGenres.isNotEmpty ? recommendations.profile.topGenres.join(", ") : "your library"} · Autoplay Ready'
+                                : 'Popular picks, Electro & fresh discoveries')
+                          : 'Global Pop, Electro & R&B highlights',
                       actionLabel: selectedFilter == 'All'
                           ? 'Search'
                           : 'Show all',
@@ -433,13 +539,27 @@ class HomeScreen extends ConsumerWidget {
                           : () => ref.read(homeFilterProvider.notifier).reset(),
                     ),
                     const SizedBox(height: MuseSpacing.md),
-                    if (liveTracks.isNotEmpty)
+                    if (recommendations.rankedTracks.isNotEmpty)
                       _LiveTracksSection(
-                        tracks: liveTracks.take(8).toList(),
+                        tracks: recommendations.rankedTracks
+                            .take(8)
+                            .map((r) => r.track)
+                            .toList(),
+                        reasonsByTrackId: {
+                          for (final r in recommendations.rankedTracks)
+                            r.track.id: r.primaryReason,
+                        },
                         isWide: isWide,
                         playerState: playerState,
+                        downloadedIds: {
+                          for (final r in dlState.records) r.trackId,
+                        },
+                        progressByTrackId: dlState.progressByTrackId,
+                        onDownload: (track) =>
+                            triggerTrackDownload(context, ref, track),
                         onTap: (track) {
-                          final queue = liveTracks
+                          final queue = recommendations.rankedTracks
+                              .map((r) => r.track)
                               .where((t) => t.isPlayable)
                               .map(PlayableItem.fromTrack)
                               .toList();
@@ -486,102 +606,107 @@ class HomeScreen extends ConsumerWidget {
                     // ── Popular Artists ────────────────────
                     MuseSectionHeader(
                       title: 'Popular Artists',
-                      subtitle: 'Global English Pop & R&B singers',
+                      subtitle: 'Open full Artist Profiles, albums & songs',
                       actionLabel: 'Radio',
                       onAction: () => context.go(RoutePaths.radio),
                     ),
                     const SizedBox(height: MuseSpacing.md),
                     if (liveArtists.isNotEmpty)
-                      _HorizontalMediaStrip(
-                        height: cardWidth + 64,
-                        itemCount: liveArtists.length,
-                        itemBuilder: (i) {
-                          final artist = liveArtists[i];
-                          return MuseMediaCard(
-                            width: cardWidth,
-                            title: artist.name,
-                            subtitle: artist.providerType.displayName,
-                            accentColor: artist.providerType.accentColor,
-                            imageUrl: artist.artworkUrl,
-                            monogram: artist.initials,
-                            isCircular: true,
-                            onTap: () => showArtistDetailSheet(context, artist),
-                          );
-                        },
+                      SizedBox(
+                        height: 196,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: liveArtists.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(width: MuseSpacing.md),
+                          itemBuilder: (_, i) {
+                            final artist = liveArtists[i];
+                            return MuseMediaCard(
+                              width: 126,
+                              title: artist.name,
+                              subtitle: 'Artist',
+                              accentColor: artist.providerType.accentColor,
+                              imageUrl: artist.artworkUrl,
+                              monogram: artist.initials,
+                              isCircular: true,
+                              onTap: () =>
+                                  showArtistDetailSheet(context, artist),
+                            );
+                          },
+                        ),
                       )
                     else
-                      _HorizontalMediaStrip(
-                        height: cardWidth + 64,
-                        itemCount: MockHomeCatalog.popularArtists.length,
-                        itemBuilder: (i) {
-                          final artist = MockHomeCatalog.popularArtists[i];
-                          return MuseMediaCard(
-                            width: cardWidth,
-                            title: artist.name,
-                            subtitle: '${artist.genre} · ${artist.country}',
-                            accentColor: artist.accentColor,
-                            monogram: artist.initials,
-                            isCircular: true,
-                            onTap: () => showArtistDetailSheet(
-                              context,
-                              Artist(
-                                id: artist.id,
-                                name: artist.name,
-                                providerType: MusicProviderType.deezer,
-                                providerArtistId: artist.id,
-                                genres: [artist.genre],
-                                country: artist.country,
+                      SizedBox(
+                        height: 196,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: MockHomeCatalog.popularArtists.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(width: MuseSpacing.md),
+                          itemBuilder: (_, i) {
+                            final artist = MockHomeCatalog.popularArtists[i];
+                            return MuseMediaCard(
+                              width: 126,
+                              title: artist.name,
+                              subtitle: artist.genre,
+                              accentColor: artist.accentColor,
+                              monogram: artist.initials,
+                              isCircular: true,
+                              onTap: () => showArtistDetailSheet(
+                                context,
+                                Artist(
+                                  id: artist.id,
+                                  name: artist.name,
+                                  providerType: MusicProviderType.youtube,
+                                  providerArtistId: artist.id,
+                                  genres: [artist.genre],
+                                  country: artist.country,
+                                ),
                               ),
-                            ),
-                          );
-                        },
+                            );
+                          },
+                        ),
                       ),
                     const SizedBox(height: MuseSpacing.xxl),
 
-                    // ── New Discoveries ────────────────────
+                    // ── New Discoveries Grid ───────────────
                     MuseSectionHeader(
                       title: 'New Discoveries',
                       subtitle: liveAlbums.isNotEmpty
-                          ? 'Trending global English albums & releases'
-                          : 'Fresh releases across global charts',
+                          ? 'Fresh singles & trending releases'
+                          : 'Global charts & Electro energy',
                     ),
                     const SizedBox(height: MuseSpacing.md),
                     if (liveAlbums.isNotEmpty)
-                      _HorizontalMediaStrip(
-                        height: cardWidth + 88,
-                        itemCount: liveAlbums.length,
+                      _StructuredCardGrid(
+                        availableWidth: width - (horizontalPadding * 2),
+                        itemCount: liveAlbums.take(4).length,
                         itemBuilder: (i) {
                           final album = liveAlbums[i];
-                          return MuseMediaCard(
-                            width: cardWidth,
+                          return _SquareGridCard(
                             title: album.title,
                             subtitle: album.artistName,
                             accentColor: album.providerType.accentColor,
                             imageUrl: album.artworkUrl,
                             fallbackIcon: Icons.album_rounded,
-                            badgeLabel: 'ALBUM',
-                            sourceLabel: album.providerType.displayName,
-                            sourceColor: album.providerType.accentColor,
+                            badgeLabel: 'NEW',
                             onTap: () => showAlbumDetailSheet(context, album),
                           );
                         },
                       )
                     else
-                      _HorizontalMediaStrip(
-                        height: cardWidth + 88,
+                      _StructuredCardGrid(
+                        availableWidth: width - (horizontalPadding * 2),
                         itemCount: MockHomeCatalog.newDiscoveries.length,
                         itemBuilder: (i) {
                           final release = MockHomeCatalog.newDiscoveries[i];
-                          return MuseMediaCard(
-                            width: cardWidth,
+                          return _SquareGridCard(
                             title: release.title,
                             subtitle: release.subtitle,
                             accentColor: release.coverColor,
                             imageUrl: artworkForGenre(release.genre, i + 4),
                             fallbackIcon: release.coverIcon,
                             badgeLabel: release.badgeText,
-                            sourceLabel: release.source.label,
-                            sourceColor: release.source.accentColor,
                             onTap: () => handleCollectionTap(release),
                           );
                         },
@@ -591,7 +716,7 @@ class HomeScreen extends ConsumerWidget {
                     // ── Genre Collections ──────────────────
                     const MuseSectionHeader(
                       title: 'Genre Collections',
-                      subtitle: 'Tap a genre to filter Home recommendations',
+                      subtitle: 'Tap a mood to tune Home recommendations',
                     ),
                     const SizedBox(height: MuseSpacing.md),
                     _GenreCollectionsGrid(
@@ -604,6 +729,11 @@ class HomeScreen extends ConsumerWidget {
                           ref
                               .read(homeFilterProvider.notifier)
                               .select(genreName);
+                          if (isLiveHome) {
+                            ref
+                                .read(homeDiscoveryProvider.notifier)
+                                .loadForFilter(genreName);
+                          }
                         } else {
                           ref
                               .read(radioControllerProvider.notifier)
@@ -621,9 +751,7 @@ class HomeScreen extends ConsumerWidget {
                       child: TextButton.icon(
                         onPressed: () => context.push(RoutePaths.libraryIndie),
                         icon: const Icon(Icons.eco_outlined, size: 18),
-                        label: const Text(
-                          'Browse Creative Commons & Indie (Jamendo)',
-                        ),
+                        label: const Text('Browse Creative Commons & Indie'),
                       ),
                     ),
                     const SizedBox(height: MuseSpacing.xxxl),
@@ -642,6 +770,267 @@ class HomeScreen extends ConsumerWidget {
     if (hour < 12) return 'Good morning';
     if (hour < 17) return 'Good afternoon';
     return 'Good evening';
+  }
+}
+
+// ── Play Something Discovery Card ───────────────────────────────────────
+
+class _PlaySomethingCard extends StatelessWidget {
+  const _PlaySomethingCard({
+    required this.tasteSummary,
+    required this.onPlaySomething,
+    required this.onPlayElectro,
+  });
+
+  final String tasteSummary;
+  final VoidCallback onPlaySomething;
+  final VoidCallback onPlayElectro;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return GlassContainer(
+      borderRadius: MuseSpacing.borderRadiusXl,
+      blurSigma: 18,
+      fillAlpha: 0.56,
+      tintColor: Color.lerp(const Color(0xFF151620), MuseColors.primary, 0.08),
+      borderColor: MuseColors.primary.withValues(alpha: 0.28),
+      glowColor: MuseColors.primary,
+      glowBlur: 22,
+      padding: const EdgeInsets.all(MuseSpacing.lg),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: const BoxDecoration(
+                  gradient: MuseColors.primaryGradient,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.auto_awesome_rounded,
+                  color: MuseColors.background,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: MuseSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Start Listening Now',
+                      style: textTheme.titleMedium?.copyWith(
+                        color: MuseColors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      tasteSummary,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: MuseColors.textSecondary,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: MuseSpacing.md),
+          Wrap(
+            spacing: MuseSpacing.sm,
+            runSpacing: MuseSpacing.sm,
+            children: [
+              ElevatedButton.icon(
+                onPressed: onPlaySomething,
+                icon: const Icon(Icons.shuffle_rounded, size: 18),
+                label: const Text('Play Something'),
+              ),
+              OutlinedButton.icon(
+                onPressed: onPlayElectro,
+                icon: const Icon(Icons.bolt_rounded, size: 18),
+                label: const Text('Electro Mix'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Responsive 2-Column Square Grid Cards ───────────────────────────────
+
+class _StructuredCardGrid extends StatelessWidget {
+  const _StructuredCardGrid({
+    required this.availableWidth,
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  final double availableWidth;
+  final int itemCount;
+  final Widget Function(int index) itemBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    final crossAxisCount = availableWidth >= 900
+        ? 4
+        : availableWidth >= 600
+        ? 3
+        : 2;
+
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        mainAxisSpacing: MuseSpacing.md,
+        crossAxisSpacing: MuseSpacing.md,
+        childAspectRatio: 0.78,
+      ),
+      itemCount: itemCount,
+      itemBuilder: (_, i) => itemBuilder(i),
+    );
+  }
+}
+
+class _SquareGridCard extends StatefulWidget {
+  const _SquareGridCard({
+    required this.title,
+    required this.subtitle,
+    required this.accentColor,
+    required this.onTap,
+    this.imageUrl,
+    this.fallbackIcon = Icons.music_note_rounded,
+    this.badgeLabel,
+  });
+
+  final String title;
+  final String subtitle;
+  final Color accentColor;
+  final VoidCallback onTap;
+  final String? imageUrl;
+  final IconData fallbackIcon;
+  final String? badgeLabel;
+
+  @override
+  State<_SquareGridCard> createState() => _SquareGridCardState();
+}
+
+class _SquareGridCardState extends State<_SquareGridCard> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: widget.onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.all(MuseSpacing.sm + 2),
+          decoration: museGlassCardDecoration(
+            hovered: _hovered,
+            accentColor: widget.accentColor,
+            borderRadius: MuseSpacing.borderRadiusLg,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final size = constraints.biggest.shortestSide;
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Center(
+                          child: MuseArtwork(
+                            size: size,
+                            accentColor: widget.accentColor,
+                            imageUrl: widget.imageUrl,
+                            fallbackIcon: widget.fallbackIcon,
+                            borderRadius: MuseSpacing.borderRadiusMd,
+                          ),
+                        ),
+                        if (widget.badgeLabel != null)
+                          Positioned(
+                            top: 6,
+                            left: 6,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 7,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: MuseColors.background.withValues(
+                                  alpha: 0.82,
+                                ),
+                                borderRadius: MuseSpacing.borderRadiusSm,
+                              ),
+                              child: Text(
+                                widget.badgeLabel!,
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: MuseColors.primaryLight,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 9.5,
+                                  letterSpacing: 0.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        Positioned(
+                          right: 6,
+                          bottom: 6,
+                          child: Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: MuseColors.background.withValues(
+                                alpha: 0.78,
+                              ),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.play_arrow_rounded,
+                              color: MuseColors.primaryLight,
+                              size: 18,
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: MuseSpacing.sm),
+              Text(
+                widget.title,
+                style: textTheme.titleSmall,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 1),
+              Text(
+                widget.subtitle,
+                style: textTheme.bodySmall,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -691,7 +1080,7 @@ class _FilterChipBar extends StatelessWidget {
   }
 }
 
-// ── Quick Picks Compact Grid ───────────────────────────────────────────
+// ── Quick Picks Compact 2-Column Grid ──────────────────────────────────
 
 @immutable
 class _QuickPickEntry {
@@ -727,11 +1116,8 @@ class _QuickPicksGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final crossAxisCount = availableWidth >= 900
-        ? 3
-        : availableWidth >= 420
-        ? 2
-        : 1;
+    // Keep 2 columns on smartphones (never 1-column long horizontal strips).
+    final crossAxisCount = availableWidth >= 900 ? 3 : 2;
 
     return GridView.builder(
       shrinkWrap: true,
@@ -740,7 +1126,7 @@ class _QuickPicksGrid extends StatelessWidget {
         crossAxisCount: crossAxisCount,
         mainAxisSpacing: MuseSpacing.sm,
         crossAxisSpacing: MuseSpacing.sm,
-        mainAxisExtent: 62,
+        mainAxisExtent: 58,
       ),
       itemCount: entries.length,
       itemBuilder: (context, index) {
@@ -779,23 +1165,16 @@ class _QuickPickTileState extends State<_QuickPickTile> {
         onTap: widget.entry.onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 160),
-          decoration: BoxDecoration(
-            color: widget.isActive
-                ? MuseColors.primaryContainer.withValues(alpha: 0.5)
-                : _hovered
-                ? MuseColors.surfaceElevated
-                : MuseColors.surfaceVariant,
+          decoration: museGlassCardDecoration(
+            highlighted: widget.isActive,
+            hovered: _hovered,
+            accentColor: widget.entry.accentColor,
             borderRadius: MuseSpacing.borderRadiusMd,
-            border: Border.all(
-              color: widget.isActive
-                  ? MuseColors.primary.withValues(alpha: 0.5)
-                  : MuseColors.borderSubtle,
-            ),
           ),
           child: Row(
             children: [
               MuseArtwork(
-                size: 60,
+                size: 56,
                 accentColor: widget.entry.accentColor,
                 imageUrl: widget.entry.imageUrl,
                 fallbackIcon: widget.entry.fallbackIcon,
@@ -804,72 +1183,37 @@ class _QuickPickTileState extends State<_QuickPickTile> {
                   bottomLeft: Radius.circular(MuseSpacing.radiusMd),
                 ),
               ),
-              const SizedBox(width: MuseSpacing.md),
+              const SizedBox(width: MuseSpacing.sm + 2),
               Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      widget.entry.title,
-                      style: textTheme.titleSmall?.copyWith(
-                        color: widget.isActive
-                            ? MuseColors.primaryLight
-                            : MuseColors.textPrimary,
+                child: Padding(
+                  padding: const EdgeInsets.only(right: MuseSpacing.sm),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        widget.entry.title,
+                        style: textTheme.labelLarge?.copyWith(
+                          color: widget.isActive
+                              ? MuseColors.primaryLight
+                              : MuseColors.textPrimary,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      widget.entry.subtitle,
-                      style: textTheme.bodySmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
-              ),
-              if (_hovered || widget.isActive)
-                Padding(
-                  padding: const EdgeInsets.only(right: MuseSpacing.md),
-                  child: Icon(
-                    Icons.play_circle_filled_rounded,
-                    color: widget.isActive
-                        ? MuseColors.primary
-                        : MuseColors.textSecondary,
-                    size: 24,
+                      Text(
+                        widget.entry.subtitle,
+                        style: textTheme.bodySmall?.copyWith(fontSize: 11),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
                 ),
+              ),
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-// ── Horizontal Strip Wrapper ───────────────────────────────────────────
-
-class _HorizontalMediaStrip extends StatelessWidget {
-  const _HorizontalMediaStrip({
-    required this.height,
-    required this.itemCount,
-    required this.itemBuilder,
-  });
-
-  final double height;
-  final int itemCount;
-  final Widget Function(int index) itemBuilder;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: height,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: itemCount,
-        separatorBuilder: (_, _) => const SizedBox(width: MuseSpacing.md),
-        itemBuilder: (_, i) => itemBuilder(i),
       ),
     );
   }
@@ -925,6 +1269,10 @@ class _LiveTracksSection extends StatelessWidget {
     required this.onToggleLike,
     required this.onAddToPlaylist,
     required this.onViewLyrics,
+    required this.onDownload,
+    this.downloadedIds = const {},
+    this.progressByTrackId = const {},
+    this.reasonsByTrackId = const {},
   });
 
   final List<Track> tracks;
@@ -934,6 +1282,10 @@ class _LiveTracksSection extends StatelessWidget {
   final ValueChanged<Track> onToggleLike;
   final ValueChanged<Track> onAddToPlaylist;
   final ValueChanged<Track> onViewLyrics;
+  final ValueChanged<Track> onDownload;
+  final Set<String> downloadedIds;
+  final Map<String, double> progressByTrackId;
+  final Map<String, String> reasonsByTrackId;
 
   @override
   Widget build(BuildContext context) {
@@ -946,17 +1298,18 @@ class _LiveTracksSection extends StatelessWidget {
         final accentColor =
             primary?.providerType.accentColor ?? MuseColors.primary;
         final sourceLabel = primary == null
-            ? 'Audio'
+            ? ''
             : primary.isPreviewClip
-            ? '30s Preview'
-            : primary.providerType.displayName;
-        final genreSuffix = track.genres.isNotEmpty
-            ? ' · ${track.genres.first}'
-            : '';
+            ? 'Preview'
+            : primary.providerType.uiLabel;
+        final reason = reasonsByTrackId[track.id];
+        final extraSuffix = reason != null && reason.isNotEmpty
+            ? ' · $reason'
+            : (track.genres.isNotEmpty ? ' · ${track.genres.first}' : '');
 
         return MuseTrackTile(
           title: track.title,
-          subtitle: '${track.artistName}$genreSuffix',
+          subtitle: '${track.artistName}$extraSuffix',
           accentColor: accentColor,
           imageUrl: track.artworkUrl,
           sourceLabel: sourceLabel,
@@ -965,6 +1318,9 @@ class _LiveTracksSection extends StatelessWidget {
           isActive: playerState.currentItem?.id == track.id,
           isPlaying: playerState.isPlaying,
           isLiked: playerState.isLiked(track.id),
+          isDownloaded: downloadedIds.contains(track.id),
+          downloadProgress: progressByTrackId[track.id],
+          onDownload: () => onDownload(track),
           duration: track.duration,
           onTap: () => onTap(track),
           onToggleLike: () => onToggleLike(track),
@@ -1007,7 +1363,7 @@ class _RecommendedTracksSection extends StatelessWidget {
   Widget _buildTile(BuildContext context, MockTrack track) {
     return MuseTrackTile(
       title: track.title,
-      subtitle: '${track.artist} · ${track.genre} · ${track.language}',
+      subtitle: '${track.artist} · ${track.genre}',
       accentColor: track.coverColor,
       fallbackIcon: track.coverIcon,
       sourceLabel: track.source.label,
@@ -1040,20 +1396,16 @@ class _GenreCollectionsGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final crossAxisCount = availableWidth >= 820
-        ? 3
-        : availableWidth >= 420
-        ? 2
-        : 1;
+    final crossAxisCount = availableWidth >= 820 ? 3 : 2;
 
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: crossAxisCount,
-        mainAxisSpacing: MuseSpacing.md,
-        crossAxisSpacing: MuseSpacing.md,
-        mainAxisExtent: 82,
+        mainAxisSpacing: MuseSpacing.sm,
+        crossAxisSpacing: MuseSpacing.sm,
+        mainAxisExtent: 74,
       ),
       itemCount: MockHomeCatalog.genres.length,
       itemBuilder: (context, index) {
@@ -1099,8 +1451,8 @@ class _GenreCollectionCardState extends State<_GenreCollectionCard> {
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
           padding: const EdgeInsets.symmetric(
-            horizontal: MuseSpacing.lg,
-            vertical: MuseSpacing.md,
+            horizontal: MuseSpacing.md,
+            vertical: MuseSpacing.sm,
           ),
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -1125,15 +1477,15 @@ class _GenreCollectionCardState extends State<_GenreCollectionCard> {
           child: Row(
             children: [
               Container(
-                width: 40,
-                height: 40,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
                   color: widget.genre.accentColor.withValues(alpha: 0.45),
                   borderRadius: MuseSpacing.borderRadiusSm,
                 ),
-                child: Icon(widget.genre.icon, color: Colors.white, size: 20),
+                child: Icon(widget.genre.icon, color: Colors.white, size: 18),
               ),
-              const SizedBox(width: MuseSpacing.md),
+              const SizedBox(width: MuseSpacing.sm + 2),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -1147,10 +1499,9 @@ class _GenreCollectionCardState extends State<_GenreCollectionCard> {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 2),
                     Text(
                       widget.genre.subtitle,
-                      style: textTheme.bodySmall,
+                      style: textTheme.bodySmall?.copyWith(fontSize: 11),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -1184,7 +1535,7 @@ class _EmptyFilterNotice extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              'No mixes match "$filter" in this preview.',
+              'No mixes match "$filter" yet.',
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           ),
@@ -1204,29 +1555,32 @@ class _YouTubeKeyBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final ytColor = MusicProviderType.youtube.accentColor;
-    return Container(
+    return GlassContainer(
       padding: const EdgeInsets.fromLTRB(
         MuseSpacing.md,
         MuseSpacing.sm + 2,
         MuseSpacing.xs,
         MuseSpacing.sm + 2,
       ),
-      decoration: BoxDecoration(
-        color: MuseColors.surfaceVariant,
-        borderRadius: MuseSpacing.borderRadiusMd,
-        border: Border.all(color: ytColor.withValues(alpha: 0.4)),
-      ),
+      borderRadius: MuseSpacing.borderRadiusLg,
+      blurSigma: 16,
+      fillAlpha: 0.56,
+      borderColor: MuseColors.primary.withValues(alpha: 0.35),
+      glowColor: MuseColors.primary,
       child: Row(
         children: [
           Container(
-            width: 36,
-            height: 36,
-            decoration: BoxDecoration(
-              color: ytColor.withValues(alpha: 0.16),
+            width: 38,
+            height: 38,
+            decoration: const BoxDecoration(
+              gradient: MuseColors.primaryGradient,
               borderRadius: MuseSpacing.borderRadiusSm,
             ),
-            child: Icon(Icons.ondemand_video_rounded, size: 20, color: ytColor),
+            child: const Icon(
+              Icons.music_note_rounded,
+              size: 20,
+              color: MuseColors.background,
+            ),
           ),
           const SizedBox(width: MuseSpacing.md),
           Expanded(
@@ -1235,11 +1589,11 @@ class _YouTubeKeyBanner extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Optional: Unlock full YouTube songs',
+                  'Connect Song Search API Key',
                   style: textTheme.labelLarge,
                 ),
                 Text(
-                  'Keyless singers & 30s previews run now. Paste a YouTube key only if you want full music videos.',
+                  'Paste your Music API key in Settings to discover and stream full-length songs.',
                   style: textTheme.bodySmall?.copyWith(
                     color: MuseColors.textSecondary,
                   ),
@@ -1270,16 +1624,16 @@ class _YouTubeWarningBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    return Container(
+    return GlassContainer(
       padding: const EdgeInsets.symmetric(
         horizontal: MuseSpacing.md,
         vertical: MuseSpacing.sm,
       ),
-      decoration: BoxDecoration(
-        color: MuseColors.warningContainer,
-        borderRadius: MuseSpacing.borderRadiusMd,
-        border: Border.all(color: MuseColors.warning.withValues(alpha: 0.45)),
-      ),
+      borderRadius: MuseSpacing.borderRadiusMd,
+      blurSigma: 14,
+      fillAlpha: 0.65,
+      tintColor: MuseColors.warningContainer,
+      borderColor: MuseColors.warning.withValues(alpha: 0.45),
       child: Row(
         children: [
           const Icon(
@@ -1290,7 +1644,7 @@ class _YouTubeWarningBanner extends StatelessWidget {
           const SizedBox(width: MuseSpacing.sm),
           Expanded(
             child: Text(
-              'YouTube API key issue ($message). Check Credentials restrictions in Google Cloud or tap Fix Key.',
+              'Music API key issue ($message). Check Google Cloud Credentials or tap Fix Key.',
               style: textTheme.bodySmall?.copyWith(
                 color: MuseColors.textPrimary,
               ),

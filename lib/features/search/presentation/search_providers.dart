@@ -7,11 +7,8 @@ import '../../../core/config/app_config.dart';
 import '../../../core/storage/search_history_store.dart';
 import '../../../data/models/music_source.dart';
 import '../../../data/models/search_models.dart';
-import '../../../data/providers/deezer_provider.dart';
-import '../../../data/providers/itunes_provider.dart';
 import '../../../data/providers/local_music_provider.dart';
 import '../../../data/providers/music_provider.dart';
-import '../../../data/providers/musicbrainz_provider.dart';
 import '../../../data/providers/radio_browser_provider.dart';
 import '../../../data/providers/youtube_provider.dart';
 import '../../../data/repositories/unified_search_repository.dart';
@@ -24,9 +21,8 @@ final searchHistoryStoreProvider = Provider<SearchHistoryStore>((ref) {
 
 /// Active searchable providers registered in MUSE's unified Search.
 ///
-/// Keyless singer & music sources (Apple iTunes charts/30s previews, Deezer,
-/// Radio Browser, MusicBrainz + Cover Art Archive, and Local music) plus
-/// optional YouTube. Indie/non-mainstream catalogs are excluded from Search.
+/// Focuses strictly on full-length Songs (via user API key), live Radio Browser
+/// stations, and Personal Local audio files.
 final searchableProvidersProvider = Provider<List<SearchableMusicProvider>>((
   ref,
 ) {
@@ -35,13 +31,10 @@ final searchableProvidersProvider = Provider<List<SearchableMusicProvider>>((
   final config = ref.watch(museConfigProvider).value ?? const MuseConfig();
 
   return [
-    ITunesProvider(httpClient: httpClient),
-    DeezerProvider(httpClient: httpClient),
-    RadioBrowserProvider(httpClient: httpClient),
-    MusicBrainzProvider(httpClient: httpClient),
-    LocalMusicProvider(store: localStore),
     if (config.hasYoutubeKey)
       YouTubeProvider(httpClient: httpClient, apiKey: config.youtubeApiKey),
+    RadioBrowserProvider(httpClient: httpClient),
+    LocalMusicProvider(store: localStore),
   ];
 });
 
@@ -142,7 +135,7 @@ class SearchNotifier extends Notifier<SearchState> {
     }
 
     _debounce = Timer(
-      const Duration(milliseconds: 280),
+      const Duration(milliseconds: 550),
       () => _performSearch(saveHistory: false),
     );
   }
@@ -248,18 +241,9 @@ class SearchNotifier extends Notifier<SearchState> {
     }
 
     try {
-      Set<MusicProviderType>? enabled;
-      if (state.providerFilter != null) {
-        enabled = {state.providerFilter!};
-      } else if (!saveHistory) {
-        // Protect YouTube's 100/day free search quota during typing debounce;
-        // YouTube runs cleanly once the user submits/presses Enter.
-        final active = ref.read(searchableProvidersProvider);
-        enabled = {
-          for (final p in active)
-            if (p.providerType != MusicProviderType.youtube) p.providerType,
-        };
-      }
+      final enabled = state.providerFilter != null
+          ? {state.providerFilter!}
+          : null;
 
       final query = SearchQuery(
         text: trimmed,

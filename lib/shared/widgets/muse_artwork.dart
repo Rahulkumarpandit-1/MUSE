@@ -1,8 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import 'package:shimmer/shimmer.dart';
 
-import '../../core/theme/muse_colors.dart';
 import '../../core/theme/muse_spacing.dart';
 
 /// Displays album, artist, or station artwork cleanly.
@@ -37,6 +35,8 @@ class MuseArtwork extends StatelessWidget {
         ? BorderRadius.circular(size)
         : (borderRadius ?? MuseSpacing.borderRadiusMd);
 
+    final memSize = (size * 2.5).round().clamp(96, 1024);
+
     return ClipRRect(
       borderRadius: effectiveRadius,
       child: SizedBox(
@@ -46,10 +46,16 @@ class MuseArtwork extends StatelessWidget {
             ? CachedNetworkImage(
                 imageUrl: imageUrl!,
                 fit: BoxFit.cover,
-                placeholder: (_, _) => Shimmer.fromColors(
-                  baseColor: MuseColors.shimmerBase,
-                  highlightColor: MuseColors.shimmerHighlight,
-                  child: Container(color: MuseColors.surfaceVariant),
+                memCacheWidth: memSize,
+                memCacheHeight: memSize,
+                fadeInDuration: const Duration(milliseconds: 120),
+                placeholder: (_, _) => Container(
+                  color: accentColor.withValues(alpha: 0.12),
+                  child: Icon(
+                    fallbackIcon,
+                    color: Colors.white.withValues(alpha: 0.35),
+                    size: size * 0.32,
+                  ),
                 ),
                 errorWidget: (_, _, _) => _buildFallback(context),
               )
