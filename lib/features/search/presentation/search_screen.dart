@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -69,7 +71,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     notifier.submitSearch(query);
   }
 
-  void _handleTrackTap(Track track, List<Track> allTracks) {
+  Future<void> _handleTrackTap(Track track, List<Track> allTracks) async {
     final source = track.primarySource;
     if (source == null || !source.isPlayable) {
       ScaffoldMessenger.of(context)
@@ -88,9 +90,14 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         .where((t) => t.isPlayable)
         .map(PlayableItem.fromTrack)
         .toList();
-    ref
-        .read(playerProvider.notifier)
-        .playItem(PlayableItem.fromTrack(track), queue: playableQueue);
+    final notifier = ref.read(playerProvider.notifier);
+    await notifier.playItem(
+      PlayableItem.fromTrack(track),
+      queue: playableQueue,
+    );
+    if (playableQueue.length == 1 && !playableQueue.first.isLiveStream) {
+      unawaited(notifier.loadMoreQueueTracks(force: true));
+    }
   }
 
   Future<void> _startArtistSongStation(String artistQuery) async {

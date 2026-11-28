@@ -168,6 +168,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     }
 
     final isPlaying = ref.watch(playerProvider.select((s) => s.isPlaying));
+    final isEmbeddedYt = ref.watch(
+      playerProvider.select(
+        (s) =>
+            s.activeBackend == ActivePlayerBackend.youtubeEmbedded &&
+            (s.currentItem?.isYouTube ?? false),
+      ),
+    );
 
     return Scaffold(
       backgroundColor: MuseColors.background,
@@ -319,6 +326,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                         child: _MediaDisplayPanel(
                                           item: item,
                                           isPlaying: isPlaying,
+                                          isEmbeddedYoutube: isEmbeddedYt,
                                         ),
                                       ),
                                     ),
@@ -340,21 +348,22 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                   // Keep _MediaDisplayPanel mounted in a stable slot (never inside
                                   // AnimatedSwitcher) so YoutubePlayer's OverlayPortal never lingers
                                   // deactivated across route transitions or Lyrics toggles.
-                                  if (!_showLyrics || item.isYouTube)
+                                  if (!_showLyrics || isEmbeddedYt)
                                     Expanded(
                                       flex: _showLyrics ? 4 : 10,
                                       child: Center(
                                         child: _MediaDisplayPanel(
                                           item: item,
                                           isPlaying: isPlaying,
+                                          isEmbeddedYoutube: isEmbeddedYt,
                                         ),
                                       ),
                                     ),
                                   if (_showLyrics) ...[
-                                    if (item.isYouTube)
+                                    if (isEmbeddedYt)
                                       const SizedBox(height: MuseSpacing.sm),
                                     Expanded(
-                                      flex: item.isYouTube ? 6 : 10,
+                                      flex: isEmbeddedYt ? 6 : 10,
                                       child: _InlineLyricsPanel(
                                         item: item,
                                         isFullscreen: false,
@@ -997,14 +1006,19 @@ class _SeekBarSection extends ConsumerWidget {
 // ── Hero Artwork & Reused Compliant Song Stage ────────────────────────────
 
 class _MediaDisplayPanel extends StatelessWidget {
-  const _MediaDisplayPanel({required this.item, required this.isPlaying});
+  const _MediaDisplayPanel({
+    required this.item,
+    required this.isPlaying,
+    required this.isEmbeddedYoutube,
+  });
 
   final PlayableItem item;
   final bool isPlaying;
+  final bool isEmbeddedYoutube;
 
   @override
   Widget build(BuildContext context) {
-    if (item.isYouTube) {
+    if (isEmbeddedYoutube && item.isYouTube) {
       return _YoutubeSongStage(item: item, isPlaying: isPlaying);
     }
 

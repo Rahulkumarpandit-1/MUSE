@@ -9,6 +9,7 @@ import 'package:muse/data/models/lyrics.dart';
 import 'package:muse/data/models/music_source.dart';
 import 'package:muse/data/models/track.dart';
 import 'package:muse/data/providers/lyrics_provider.dart';
+import 'package:muse/data/providers/youtube_stream_resolver.dart';
 import 'package:muse/features/player/data/audio_engine.dart';
 import 'package:muse/features/player/domain/playback_models.dart';
 import 'package:muse/features/player/presentation/now_playing_screen.dart';
@@ -817,6 +818,76 @@ void main() {
           results.take(3).where((e) => e.artist == 'Nova').length,
           lessThan(3),
         );
+      },
+    );
+
+    test(
+      'resolves YouTube tracks to directAudio for background playback with embedded fallback',
+      () async {
+        final engine = _RecordingAudioEngine();
+        final calls = <(String, bool)>[];
+        final container = ProviderContainer(
+          overrides: [
+            audioEngineProvider.overrideWithValue(engine),
+            youtubeStreamResolverProvider.overrideWithValue((
+              videoId, {
+              bool retryAlternativeClients = false,
+            }) async {
+              calls.add((videoId, retryAlternativeClients));
+              if (videoId == 'vid_bg_1') {
+                return ResolvedStream(
+                  url: 'https://cdn.example.com/audio_bg.m4a',
+                  expiresAt: DateTime.now().add(const Duration(hours: 2)),
+                  bitrate: 128000,
+                  codec: 'mp4a.40.2',
+                );
+              }
+              return null;
+            }),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(playerProvider.notifier);
+
+        const bgTrack = PlayableItem(
+          id: 'yt_bg_1',
+          title: 'Blinding Lights',
+          artist: 'The Weeknd',
+          providerType: MusicProviderType.youtube,
+          availability: PlaybackAvailability.embeddedPlayer,
+          accentColor: Colors.red,
+          youtubeVideoId: 'vid_bg_1',
+          supportsBackgroundPlayback: false,
+        );
+
+        await notifier.playItem(bgTrack);
+        var state = container.read(playerProvider);
+        expect(calls, [('vid_bg_1', false)]);
+        expect(state.activeBackend, ActivePlayerBackend.directAudio);
+        expect(state.currentItem?.supportsBackgroundPlayback, isTrue);
+        expect(
+          state.currentItem?.streamUrl,
+          'https://cdn.example.com/audio_bg.m4a',
+        );
+        expect(engine.calls, contains('load:yt_bg_1'));
+
+        // Unresolvable video falls back cleanly to youtubeEmbedded.
+        const fallbackTrack = PlayableItem(
+          id: 'yt_fb_1',
+          title: 'Restricted Track',
+          artist: 'Artist',
+          providerType: MusicProviderType.youtube,
+          availability: PlaybackAvailability.embeddedPlayer,
+          accentColor: Colors.red,
+          youtubeVideoId: 'vid_restricted',
+          supportsBackgroundPlayback: false,
+        );
+
+        await notifier.playItem(fallbackTrack);
+        state = container.read(playerProvider);
+        expect(state.activeBackend, ActivePlayerBackend.youtubeEmbedded);
+        expect(state.currentItem?.supportsBackgroundPlayback, isFalse);
       },
     );
   });

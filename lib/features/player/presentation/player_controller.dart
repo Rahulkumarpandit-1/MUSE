@@ -13,6 +13,7 @@ import '../../../data/models/music_source.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
 import '../../../data/providers/youtube_provider.dart';
+import '../../../data/providers/youtube_stream_resolver.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../downloads/presentation/download_controller.dart';
 import '../../library/domain/library_models.dart';
@@ -48,6 +49,37 @@ final squareArtworkEnricherProvider =
       return (PlayableItem item) async =>
           (artworkUrl: null, albumTitle: null, genre: null);
     });
+
+/// Shared resolver service caching resolved YouTube audio CDN URLs in memory.
+final youtubeStreamResolverServiceProvider = Provider<YouTubeStreamResolver>((
+  ref,
+) {
+  final service = YouTubeStreamResolver();
+  ref.onDispose(service.dispose);
+  return service;
+});
+
+/// Signature for resolving a YouTube video ID to a playable direct audio URL.
+typedef YouTubeAudioResolver =
+    Future<ResolvedStream?> Function(
+      String videoId, {
+      bool retryAlternativeClients,
+    });
+
+/// Resolves YouTube tracks to direct audio streams so `just_audio` /
+/// `AudioService` can play full tracks in the background with OS controls.
+///
+/// Disabled by default in headless widget/unit tests unless overridden.
+final youtubeStreamResolverProvider = Provider<YouTubeAudioResolver>((ref) {
+  if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
+    return (_, {bool retryAlternativeClients = false}) async => null;
+  }
+  final service = ref.read(youtubeStreamResolverServiceProvider);
+  return (videoId, {bool retryAlternativeClients = false}) => service.resolve(
+    videoId,
+    retryAlternativeClients: retryAlternativeClients,
+  );
+});
 
 /// Optional resolver that upgrades preview clips or metadata tracks to
 /// full-length songs when a Music API key is configured.
@@ -286,6 +318,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
   int? _activeHistoryId;
   int _userQueuedCount = 0;
   int _lastNotifSyncedSec = -1;
+  int _playRequestSeq = 0;
   bool _handlingCompletion = false;
   bool _fetchingInfiniteQueue = false;
   bool _disposed = false;
@@ -593,9 +626,81 @@ class PlayerNotifier extends Notifier<PlayerState> {
     return [...state.queue, item];
   }
 
+  PlayableItem _replaceActiveQueueItem(
+    PlayableItem replacement,
+    String matchId,
+  ) {
+    final updatedQueue = [
+      for (int i = 0; i < state.queue.length; i++)
+        if (i == state.currentIndex || state.queue[i].id == matchId)
+          replacement
+        else
+          state.queue[i],
+    ];
+    state = state.copyWith(
+      queue: updatedQueue,
+      duration: replacement.duration ?? state.duration,
+    );
+    return replacement;
+  }
+
+  PlayableItem _toEmbeddedFallback(PlayableItem ytItem) {
+    return PlayableItem(
+      id: ytItem.id,
+      title: ytItem.title,
+      artist: ytItem.artist,
+      providerType: ytItem.providerType,
+      availability: PlaybackAvailability.embeddedPlayer,
+      accentColor: ytItem.accentColor,
+      album: ytItem.album,
+      duration: ytItem.duration,
+      artworkUrl: ytItem.artworkUrl,
+      fallbackIcon: ytItem.fallbackIcon,
+      streamUrl: null,
+      localFilePath: ytItem.localFilePath,
+      youtubeVideoId: ytItem.youtubeVideoId,
+      externalUrl: ytItem.externalUrl,
+      licenseName: ytItem.licenseName,
+      attributionText: ytItem.attributionText,
+      genres: ytItem.genres,
+      language: ytItem.language,
+      country: ytItem.country,
+      supportsBackgroundPlayback: false,
+      isLiveStream: ytItem.isLiveStream,
+      isPreviewClip: ytItem.isPreviewClip,
+    );
+  }
+
+  Future<void> _activateEmbeddedYoutube(PlayableItem item) async {
+    try {
+      await _engine.resetDirectPlayer();
+    } catch (_) {}
+    if (_disposed) return;
+    _lastNotifSyncedSec = -1;
+    state = state.copyWith(
+      activeBackend: ActivePlayerBackend.youtubeEmbedded,
+      status: PlaybackStatus.playing,
+      clearError: true,
+    );
+    unawaited(
+      _engine.syncExternalPlayback(
+        item,
+        isPlaying: true,
+        position: Duration.zero,
+        duration: item.duration,
+      ),
+    );
+    _startHistoryForItem(item);
+    unawaited(_persistLastSession());
+    unawaited(_enrichActiveArtwork(item));
+    unawaited(_prefetchUpcomingPreviewTrack());
+    unawaited(_maybePrefetchInfiniteQueue());
+  }
+
   Future<void> _startCurrentItem() async {
     var item = state.currentItem;
     if (item == null) return;
+    final seq = ++_playRequestSeq;
 
     final wasSkippedEarly =
         !item.isLiveStream &&
@@ -607,6 +712,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
     // memory + disk cache first for instant transitions.
     if (item.isPreviewClip && !item.isYouTube) {
       await _ensureDiskCacheLoaded();
+      if (_disposed || seq != _playRequestSeq) return;
       final normKey = _normalizedSongKey(item.title, item.artist);
       final cached = _resolvedCache[item.id] ?? _resolvedCache[normKey];
       PlayableItem? upgraded = cached != null
@@ -615,25 +721,14 @@ class PlayerNotifier extends Notifier<PlayerState> {
       if (upgraded == null) {
         state = state.copyWith(status: PlaybackStatus.loading);
         upgraded = await ref.read(previewToYoutubeResolverProvider)(item);
-        if (_disposed) return;
+        if (_disposed || seq != _playRequestSeq) return;
         if (upgraded != null) {
           _rememberResolved(item, upgraded);
         }
       }
       if (upgraded != null) {
         final originalId = item.id;
-        item = upgraded;
-        final updatedQueue = [
-          for (int i = 0; i < state.queue.length; i++)
-            if (i == state.currentIndex || state.queue[i].id == originalId)
-              upgraded
-            else
-              state.queue[i],
-        ];
-        state = state.copyWith(
-          queue: updatedQueue,
-          duration: upgraded.duration ?? state.duration,
-        );
+        item = _replaceActiveQueueItem(upgraded, originalId);
       } else if (!Platform.environment.containsKey('FLUTTER_TEST')) {
         // Never fall back to playing a 30-second preview clip.
         if (state.currentIndex + 1 < state.queue.length) {
@@ -648,30 +743,37 @@ class PlayerNotifier extends Notifier<PlayerState> {
       }
     }
 
+    // Resolve YouTube tracks to direct audio URLs so just_audio / AudioService
+    // handles playback natively in the background with OS lock-screen controls.
+    final vid = item.youtubeVideoId;
+    final needsYoutubeDirectResolve =
+        item.providerType == MusicProviderType.youtube &&
+        vid != null &&
+        vid.isNotEmpty &&
+        (!item.hasDirectAudioUri ||
+            YouTubeStreamResolver.isStreamUrlExpired(item.streamUrl));
+
+    if (needsYoutubeDirectResolve) {
+      state = state.copyWith(status: PlaybackStatus.loading, clearError: true);
+      final resolved = await ref.read(youtubeStreamResolverProvider)(
+        vid,
+        retryAlternativeClients: false,
+      );
+      if (_disposed || seq != _playRequestSeq) return;
+      if (resolved != null && resolved.url.isNotEmpty) {
+        final directItem = item.copyWith(
+          availability: PlaybackAvailability.directAudio,
+          streamUrl: resolved.url,
+          supportsBackgroundPlayback: true,
+        );
+        item = _replaceActiveQueueItem(directItem, item.id);
+      } else if (item.availability != PlaybackAvailability.embeddedPlayer) {
+        item = _replaceActiveQueueItem(_toEmbeddedFallback(item), item.id);
+      }
+    }
+
     if (item.isYouTube) {
-      try {
-        await _engine.resetDirectPlayer();
-      } catch (_) {}
-      if (_disposed) return;
-      _lastNotifSyncedSec = -1;
-      state = state.copyWith(
-        activeBackend: ActivePlayerBackend.youtubeEmbedded,
-        status: PlaybackStatus.playing,
-        clearError: true,
-      );
-      unawaited(
-        _engine.syncExternalPlayback(
-          item,
-          isPlaying: true,
-          position: Duration.zero,
-          duration: item.duration,
-        ),
-      );
-      _startHistoryForItem(item);
-      unawaited(_persistLastSession());
-      unawaited(_enrichActiveArtwork(item));
-      unawaited(_prefetchUpcomingPreviewTrack());
-      unawaited(_maybePrefetchInfiniteQueue());
+      await _activateEmbeddedYoutube(item);
       return;
     }
 
@@ -679,7 +781,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
       try {
         await _engine.stop();
       } catch (_) {}
-      if (_disposed) return;
+      if (_disposed || seq != _playRequestSeq) return;
       state = state.copyWith(
         activeBackend: ActivePlayerBackend.none,
         status: PlaybackStatus.paused,
@@ -698,14 +800,61 @@ class PlayerNotifier extends Notifier<PlayerState> {
     try {
       await _engine.setVolume(state.volume);
       await _engine.loadAndPlay(item);
-      if (_disposed) return;
+      if (_disposed || seq != _playRequestSeq) return;
       state = state.copyWith(status: PlaybackStatus.playing);
       _startHistoryForItem(item);
       unawaited(_persistLastSession());
+      if (item.providerType == MusicProviderType.youtube) {
+        unawaited(_enrichActiveArtwork(item));
+      }
       unawaited(_prefetchUpcomingPreviewTrack());
       unawaited(_maybePrefetchInfiniteQueue());
     } catch (_) {
-      if (_disposed) return;
+      if (_disposed || seq != _playRequestSeq) return;
+      // If a resolved YouTube CDN URL rejected ExoPlayer/MediaKit (e.g. 403),
+      // invalidate cache, retry once via alternative clients, else fall back to embed.
+      if (item.providerType == MusicProviderType.youtube &&
+          vid != null &&
+          vid.isNotEmpty) {
+        ref.read(youtubeStreamResolverServiceProvider).invalidate(vid);
+        final retried = await ref.read(youtubeStreamResolverProvider)(
+          vid,
+          retryAlternativeClients: true,
+        );
+        if (_disposed || seq != _playRequestSeq) return;
+        if (retried != null && retried.url.isNotEmpty) {
+          final retriedItem = _replaceActiveQueueItem(
+            item.copyWith(
+              availability: PlaybackAvailability.directAudio,
+              streamUrl: retried.url,
+              supportsBackgroundPlayback: true,
+            ),
+            item.id,
+          );
+          try {
+            await _engine.setVolume(state.volume);
+            await _engine.loadAndPlay(retriedItem);
+            if (_disposed || seq != _playRequestSeq) return;
+            state = state.copyWith(status: PlaybackStatus.playing);
+            _startHistoryForItem(retriedItem);
+            unawaited(_persistLastSession());
+            unawaited(_enrichActiveArtwork(retriedItem));
+            unawaited(_prefetchUpcomingPreviewTrack());
+            unawaited(_maybePrefetchInfiniteQueue());
+            return;
+          } catch (_) {
+            if (_disposed || seq != _playRequestSeq) return;
+          }
+        }
+
+        final embeddedItem = _replaceActiveQueueItem(
+          _toEmbeddedFallback(item),
+          item.id,
+        );
+        await _activateEmbeddedYoutube(embeddedItem);
+        return;
+      }
+
       state = state.copyWith(
         status: PlaybackStatus.error,
         errorMessage: 'Unable to play "${item.title}".',
@@ -1563,24 +1712,32 @@ class PlayerNotifier extends Notifier<PlayerState> {
     } catch (_) {}
   }
 
-  Map<String, dynamic> _serializeItem(PlayableItem item) => {
-    'id': item.id,
-    'title': item.title,
-    'artist': item.artist,
-    'provider': item.providerType.name,
-    'availability': item.availability.name,
-    'color': item.accentColor.toARGB32(),
-    if (item.album != null) 'album': item.album,
-    if (item.duration != null) 'durationMs': item.duration!.inMilliseconds,
-    if (item.artworkUrl != null) 'artworkUrl': item.artworkUrl,
-    if (item.streamUrl != null) 'streamUrl': item.streamUrl,
-    if (item.localFilePath != null) 'localFilePath': item.localFilePath,
-    if (item.youtubeVideoId != null) 'youtubeVideoId': item.youtubeVideoId,
-    if (item.externalUrl != null) 'externalUrl': item.externalUrl,
-    if (item.genres.isNotEmpty) 'genres': item.genres,
-    'supportsBg': item.supportsBackgroundPlayback,
-    'isPreview': item.isPreviewClip,
-  };
+  Map<String, dynamic> _serializeItem(PlayableItem item) {
+    final isEphemeralYt =
+        item.providerType == MusicProviderType.youtube &&
+        item.youtubeVideoId != null &&
+        item.youtubeVideoId!.isNotEmpty;
+    return {
+      'id': item.id,
+      'title': item.title,
+      'artist': item.artist,
+      'provider': item.providerType.name,
+      'availability': isEphemeralYt
+          ? PlaybackAvailability.embeddedPlayer.name
+          : item.availability.name,
+      'color': item.accentColor.toARGB32(),
+      if (item.album != null) 'album': item.album,
+      if (item.duration != null) 'durationMs': item.duration!.inMilliseconds,
+      if (item.artworkUrl != null) 'artworkUrl': item.artworkUrl,
+      if (!isEphemeralYt && item.streamUrl != null) 'streamUrl': item.streamUrl,
+      if (item.localFilePath != null) 'localFilePath': item.localFilePath,
+      if (item.youtubeVideoId != null) 'youtubeVideoId': item.youtubeVideoId,
+      if (item.externalUrl != null) 'externalUrl': item.externalUrl,
+      if (item.genres.isNotEmpty) 'genres': item.genres,
+      'supportsBg': isEphemeralYt ? false : item.supportsBackgroundPlayback,
+      'isPreview': item.isPreviewClip,
+    };
+  }
 
   PlayableItem? _deserializeItem(Map<String, dynamic> m) {
     final id = (m['id'] as String?) ?? '';

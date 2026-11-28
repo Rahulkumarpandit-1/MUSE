@@ -1,3 +1,7 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
 import '../../core/errors/app_failure.dart';
 import '../../core/network/muse_http_client.dart';
 import '../models/artist.dart';
@@ -5,22 +9,27 @@ import '../models/music_source.dart';
 import '../models/search_models.dart';
 import '../models/track.dart';
 import 'music_provider.dart';
+import 'youtube_stream_resolver.dart';
 
-/// Official YouTube Data API v3 search adapter.
-///
-/// Respects YouTube Terms of Service: searches only via authorized API key and
-/// emits [PlaybackAvailability.embeddedPlayer] (`supportsBackgroundPlayback: false`)
-/// so playback occurs strictly via the official embedded player — never
-/// extracting or downloading audio URLs.
+/// YouTube Music & Data API v3 search adapter with zero-quota fallback when
+/// API keys reach daily limits.
 class YouTubeProvider implements SearchableMusicProvider {
-  YouTubeProvider({required this.httpClient, required this.apiKey});
+  YouTubeProvider({
+    required this.httpClient,
+    required this.apiKey,
+    this.fallbackSearch,
+  });
 
   static const String _host = 'www.googleapis.com';
   static const Duration _cacheTtl = Duration(minutes: 45);
   static final Map<String, DateTime> _quotaCooldownByKey = {};
+  static final YouTubeStreamResolver _sharedFallbackResolver =
+      YouTubeStreamResolver();
 
   final MuseHttpClient httpClient;
   final String apiKey;
+  final Future<List<FallbackYouTubeVideo>> Function(String query, int limit)?
+  fallbackSearch;
 
   List<String> get _configuredKeys => apiKey
       .split(RegExp(r'[\s,;]+'))
@@ -112,19 +121,34 @@ class YouTubeProvider implements SearchableMusicProvider {
       return ProviderSearchOutcome(providerType: providerType);
     }
 
-    if (isKeyInCooldown(apiKey)) {
-      throw const RateLimitFailure(
-        message: 'YouTube daily quota reached (429).',
-      );
-    }
+    final includeFallback =
+        fallbackSearch != null ||
+        (!kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST'));
 
     final stopwatch = Stopwatch()..start();
-    final limit = query.limitPerProvider.clamp(1, 20).toString();
     final searchTerm = _normalizeSongSearchQuery(
       query.text,
       query.entityType,
       allowLongMixes: includeMixes,
     );
+
+    if (isKeyInCooldown(apiKey)) {
+      if (includeFallback) {
+        return _runZeroQuotaFallback(
+          searchTerm: searchTerm,
+          limit: query.limitPerProvider.clamp(1, 20),
+          wantsTracks: wantsTracks,
+          wantsArtists: wantsArtists,
+          includeMixes: includeMixes,
+          stopwatch: stopwatch,
+        );
+      }
+      throw const RateLimitFailure(
+        message: 'YouTube daily quota reached (429).',
+      );
+    }
+
+    final limit = query.limitPerProvider.clamp(1, 20).toString();
 
     Map<String, dynamic>? json;
     String? usedKey;
@@ -175,6 +199,16 @@ class YouTubeProvider implements SearchableMusicProvider {
     }
 
     if (json == null) {
+      if (includeFallback) {
+        return _runZeroQuotaFallback(
+          searchTerm: searchTerm,
+          limit: query.limitPerProvider.clamp(1, 20),
+          wantsTracks: wantsTracks,
+          wantsArtists: wantsArtists,
+          includeMixes: includeMixes,
+          stopwatch: stopwatch,
+        );
+      }
       throw lastRateLimit ??
           const RateLimitFailure(message: 'YouTube daily quota reached (429).');
     }
@@ -317,6 +351,80 @@ class YouTubeProvider implements SearchableMusicProvider {
       providerType: providerType,
       tracks: tracks,
       artists: filteredArtists,
+      latency: stopwatch.elapsed,
+    );
+  }
+
+  Future<ProviderSearchOutcome> _runZeroQuotaFallback({
+    required String searchTerm,
+    required int limit,
+    required bool wantsTracks,
+    required bool wantsArtists,
+    required bool includeMixes,
+    required Stopwatch stopwatch,
+  }) async {
+    final searcher = fallbackSearch ?? _sharedFallbackResolver.searchVideos;
+    final raw = await searcher(searchTerm, limit);
+    final tracks = <Track>[];
+    final artistsByKey = <String, Artist>{};
+
+    for (final item in raw) {
+      if (item.videoId.isEmpty || item.title.isEmpty) continue;
+      if (!includeMixes && isCompilationTitle(item.title)) continue;
+      if (!includeMixes &&
+          item.duration != null &&
+          item.duration! > const Duration(minutes: 10)) {
+        continue;
+      }
+      final channelTitle = _cleanChannelTitle(item.author);
+      final parsed = _extractSingerAndTitle(item.title, channelTitle);
+
+      if (wantsArtists && !isCompilationArtistName(parsed.artist)) {
+        final artistKey = parsed.artist.toLowerCase();
+        artistsByKey.putIfAbsent(
+          artistKey,
+          () => Artist(
+            id: 'yt_art_${item.channelId.isNotEmpty ? item.channelId : artistKey.hashCode}',
+            name: parsed.artist,
+            providerType: providerType,
+            providerArtistId: item.channelId,
+            artworkUrl: item.thumbnailUrl,
+            disambiguation: 'Singer / Artist',
+          ),
+        );
+      }
+
+      if (wantsTracks) {
+        tracks.add(
+          Track(
+            id: 'yt_vid_${item.videoId}',
+            title: parsed.title,
+            artistName: parsed.artist,
+            artworkUrl: item.thumbnailUrl,
+            duration: item.duration,
+            releaseYear: item.publishYear,
+            sources: [
+              TrackSource(
+                providerType: providerType,
+                providerTrackId: item.videoId,
+                availability: PlaybackAvailability.embeddedPlayer,
+                externalUrl: 'https://www.youtube.com/watch?v=${item.videoId}',
+                attributionText: includeMixes
+                    ? 'Extended Mix'
+                    : 'Full Song Stream',
+                supportsBackgroundPlayback: false,
+              ),
+            ],
+          ),
+        );
+      }
+    }
+
+    stopwatch.stop();
+    return ProviderSearchOutcome(
+      providerType: providerType,
+      tracks: tracks,
+      artists: artistsByKey.values.toList(),
       latency: stopwatch.elapsed,
     );
   }

@@ -18,6 +18,7 @@ import 'package:muse/data/providers/local_music_provider.dart';
 import 'package:muse/data/providers/musicbrainz_provider.dart';
 import 'package:muse/data/providers/radio_browser_provider.dart';
 import 'package:muse/data/providers/youtube_provider.dart';
+import 'package:muse/data/providers/youtube_stream_resolver.dart';
 import 'package:muse/features/home/data/mock_home_data.dart';
 import 'package:muse/features/home/presentation/home_controller.dart';
 import 'package:muse/shared/state/app_providers.dart';
@@ -1062,5 +1063,41 @@ void main() {
       expect(outcome.artists.length, 1);
       expect(outcome.artists.first.artworkUrl, track.artworkUrl);
     });
+
+    test(
+      'YouTubeProvider falls back to zero-quota search when API key hits 429 rate limit',
+      () async {
+        final mockClient = MockClient(
+          (_) async => http.Response('', 429, headers: {'retry-after': '60'}),
+        );
+
+        final provider = YouTubeProvider(
+          httpClient: MuseHttpClient(client: mockClient),
+          apiKey: 'quota_exhausted_key_test',
+          fallbackSearch: (query, limit) async => const [
+            FallbackYouTubeVideo(
+              videoId: 'fb_vid_1',
+              title: 'Beyoncé - Halo (Official Audio)',
+              author: 'Beyoncé - Topic',
+              channelId: 'ch_beyonce',
+              thumbnailUrl: 'https://img.youtube.com/vi/fb_vid_1/mqdefault.jpg',
+              duration: Duration(minutes: 4, seconds: 21),
+              publishYear: 2008,
+            ),
+          ],
+        );
+
+        final outcome = await provider.search(
+          const SearchQuery(text: 'Halo', entityType: SearchEntityType.all),
+        );
+
+        expect(outcome.tracks.length, 1);
+        expect(outcome.tracks.first.title, 'Halo');
+        expect(outcome.tracks.first.artistName, 'Beyoncé');
+        expect(outcome.artists.length, 1);
+        expect(outcome.artists.first.name, 'Beyoncé');
+        YouTubeProvider.clearCooldown('quota_exhausted_key_test');
+      },
+    );
   });
 }

@@ -132,8 +132,10 @@ class HomeScreen extends ConsumerWidget {
       }
       await playerNotifier.playItem(item, queue: queue);
       final openOnPlay = ref.read(settingsPreferencesProvider).openPlayerOnPlay;
-      final isYt = ref.read(playerProvider).currentItem?.isYouTube ?? false;
-      if (context.mounted && !isTestEnv && (isYt || openOnPlay)) {
+      final isEmbeddedYt =
+          ref.read(playerProvider).activeBackend ==
+          ActivePlayerBackend.youtubeEmbedded;
+      if (context.mounted && !isTestEnv && (isEmbeddedYt || openOnPlay)) {
         context.push(RoutePaths.nowPlaying);
       }
     }
