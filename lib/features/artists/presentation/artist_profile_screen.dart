@@ -196,18 +196,13 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
     if (songs.isNotEmpty) {
       final shuffled = List<Track>.from(songs)..shuffle();
       final queue = shuffled.map(PlayableItem.fromTrack).toList();
-      if (!ref.read(playerProvider).infiniteQueueEnabled) {
-        notifier.toggleInfiniteQueue();
-      }
       await notifier.playQueue(queue);
       if (mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
             SnackBar(
-              content: Text(
-                'Playing ${widget.artist.name} Song Station with Infinite Queue',
-              ),
+              content: Text('Playing ${widget.artist.name} Song Station'),
             ),
           );
       }

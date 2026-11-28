@@ -13,6 +13,7 @@ import '../../../data/models/music_source.dart';
 import '../../../data/models/radio_station.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
+import '../../../data/providers/audius_provider.dart';
 import '../../../data/providers/itunes_provider.dart';
 import '../../../data/providers/radio_browser_provider.dart';
 import '../../../data/providers/youtube_provider.dart';
@@ -38,13 +39,44 @@ final globalTopSongsProvider =
         httpClient: ref.read(museHttpClientProvider),
       );
       final results = await Future.wait([
-        itunes.fetchRssTopSongs(limit: 20).catchError((_) => const <Track>[]),
+        itunes.fetchRssTopSongs(limit: 24).catchError((_) => const <Track>[]),
         itunes
-            .fetchRssTopSongs(genreId: 17, limit: 12)
+            .fetchRssTopSongs(genreId: 17, limit: 16)
             .catchError((_) => const <Track>[]),
       ]);
-      return (topSongs: results[0], electroSongs: results[1]);
+      final dayShift = DateTime.now().hour % 4;
+      List<Track> rotate(List<Track> list) {
+        if (list.length <= 4 || dayShift == 0) return list;
+        final offset = dayShift % list.length;
+        return [...list.skip(offset), ...list.take(offset)];
+      }
+
+      return (topSongs: rotate(results[0]), electroSongs: rotate(results[1]));
     });
+
+/// Keyless dedicated Electro & Synth direct-audio feed combining Audius
+/// Electronic trending (full-length instant MP3 streams) + iTunes Dance charts.
+final electroFeedProvider = FutureProvider<List<Track>>((ref) async {
+  if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
+    return const <Track>[];
+  }
+  final http = ref.read(museHttpClientProvider);
+  final audius = AudiusProvider(httpClient: http);
+  final itunes = ITunesProvider(httpClient: http);
+  final results = await Future.wait([
+    audius
+        .fetchTrendingTracks(genre: 'Electronic', limit: 14)
+        .catchError((_) => const <Track>[]),
+    itunes
+        .fetchRssTopSongs(genreId: 17, limit: 12)
+        .catchError((_) => const <Track>[]),
+  ]);
+  final byKey = <String, Track>{};
+  for (final t in [...results[0], ...results[1]]) {
+    byKey.putIfAbsent(t.canonicalKey, () => t);
+  }
+  return byKey.values.toList();
+});
 
 @immutable
 class HomeDiscoveryState {
@@ -94,11 +126,12 @@ class HomeDiscoveryState {
 /// configured Music API key (YouTube Data API v3), keeping search focused on
 /// official songs and deriving popular artists & releases from those results.
 class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
-  static const String _cachePrefix = 'muse_home_cache_v1_';
+  static const String _cachePrefix = 'muse_home_cache_v2_';
   static const Duration _diskCacheTtl = Duration(minutes: 45);
 
   bool _disposed = false;
   int _seq = 0;
+  int _refreshNonce = 0;
 
   @override
   HomeDiscoveryState build() {
@@ -122,6 +155,9 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
 
   Future<void> loadForFilter(String filter, {bool forceRefresh = false}) async {
     final requestId = ++_seq;
+    if (forceRefresh) {
+      _refreshNonce++;
+    }
     if (!forceRefresh && ref.read(homeAutoLoadProvider)) {
       final cached = await _readCachedHome(filter);
       if (_disposed || requestId != _seq) return;
@@ -153,26 +189,52 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
         httpClient: ref.read(museHttpClientProvider),
         apiKey: config.youtubeApiKey,
       );
+      final variant = (DateTime.now().day + _refreshNonce) % 3;
       final q = switch (filter) {
-        'All' => 'Top English Pop R&B songs official audio',
-        'Global Top' => 'Global Top 50 billboard hit songs official audio',
-        'Bollywood' =>
-          'Latest Bollywood Hindi hit songs Arijit Singh Pritam official audio',
-        'Punjabi' =>
-          'Top Punjabi hit songs Diljit Dosanjh AP Dhillon Karan Aujla official audio',
-        'English' => 'Top English Pop R&B hit songs official audio',
-        'Electro' ||
-        'Electronic' => 'Best Electro EDM synth dance songs official audio',
-        _ => 'Best $filter songs official audio',
+        'All' => switch (variant) {
+          0 => 'The Weeknd Dua Lipa SZA official audio',
+          1 => 'Bruno Mars Billie Eilish Sabrina Carpenter official audio',
+          _ => 'Taylor Swift Khalid Post Malone official audio',
+        },
+        'Global Top' => switch (variant) {
+          0 => 'Billboard Hot 100 top singles official audio',
+          1 => 'Spotify global chart official audio tracks',
+          _ => 'Global pop R&B hit singles official audio',
+        },
+        'Bollywood' => switch (variant) {
+          0 => 'Arijit Singh Pritam official audio songs',
+          1 => 'Shreya Ghoshal Vishal Shekhar official audio songs',
+          _ => 'Amit Trivedi Atif Aslam official audio songs',
+        },
+        'Punjabi' => switch (variant) {
+          0 => 'Diljit Dosanjh Karan Aujla official audio',
+          1 => 'AP Dhillon Shubh official audio',
+          _ => 'Sidhu Moose Wala Guru Randhawa official audio',
+        },
+        'English' => switch (variant) {
+          0 => 'The Weeknd SZA Billie Eilish official audio',
+          1 => 'Dua Lipa Sabrina Carpenter Bruno Mars official audio',
+          _ => 'Harry Styles Ed Sheeran Olivia Rodrigo official audio',
+        },
+        'Electro' || 'Electronic' => switch (variant) {
+          0 => 'Electronic EDM dance synth official audio',
+          1 => 'Progressive house melodic bass official audio',
+          _ => 'Future bass synthwave club official audio',
+        },
+        _ => '$filter artist singles official audio',
       };
       final outcome = await yt.search(
         SearchQuery(
           text: q,
           entityType: SearchEntityType.all,
-          limitPerProvider: 12,
+          limitPerProvider: 15,
         ),
       );
       songs = _annotateGenres(outcome.tracks, activeFilter: filter);
+      if (forceRefresh && songs.length > 3) {
+        final shift = _refreshNonce % songs.length;
+        songs = [...songs.skip(shift), ...songs.take(shift)];
+      }
       artists = outcome.artists;
     } on AppFailure catch (e) {
       warning = e.message;

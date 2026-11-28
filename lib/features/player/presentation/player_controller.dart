@@ -656,8 +656,8 @@ class PlayerNotifier extends Notifier<PlayerState> {
     final excluded = _failedVideoIds.putIfAbsent(normKey, () => <String>{});
     excluded.add(failedVideoId);
 
-    // Avoid infinite retry loops on a single track.
-    if (excluded.length > 2) {
+    // Avoid rapid cycling loops on a single track (max 1 automatic alternate).
+    if (excluded.length > 1) {
       state = state.copyWith(
         status: PlaybackStatus.error,
         errorMessage:

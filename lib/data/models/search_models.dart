@@ -40,6 +40,7 @@ class SearchQuery {
     this.country,
     this.language,
     this.genre,
+    this.allowLongMixes = false,
   });
 
   final String text;
@@ -49,6 +50,7 @@ class SearchQuery {
   final String? country;
   final String? language;
   final String? genre;
+  final bool allowLongMixes;
 
   String get normalizedText => text.trim().toLowerCase();
 
@@ -65,6 +67,7 @@ class SearchQuery {
     String? country,
     String? language,
     String? genre,
+    bool? allowLongMixes,
   }) {
     return SearchQuery(
       text: text ?? this.text,
@@ -74,6 +77,7 @@ class SearchQuery {
       country: country ?? this.country,
       language: language ?? this.language,
       genre: genre ?? this.genre,
+      allowLongMixes: allowLongMixes ?? this.allowLongMixes,
     );
   }
 }

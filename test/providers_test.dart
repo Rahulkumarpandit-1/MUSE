@@ -832,6 +832,98 @@ void main() {
         expect(requestedHosts, isNot(contains('api.audius.co')));
       },
     );
+
+    test(
+      'filters out >10m compilation spam from regular YouTube search while allowing Extended Mixes',
+      () async {
+        final mockClient = MockClient((request) async {
+          if (request.url.path.endsWith('/search')) {
+            return http.Response(
+              jsonEncode({
+                'items': [
+                  {
+                    'id': {'videoId': 'v_single'},
+                    'snippet': {
+                      'title': 'The Weeknd - Starboy (Official Audio)',
+                      'channelTitle': 'The Weeknd - Topic',
+                      'channelId': 'ch_weeknd',
+                      'publishedAt': '2016-11-25T00:00:00Z',
+                    },
+                  },
+                  {
+                    'id': {'videoId': 'v_jukebox'},
+                    'snippet': {
+                      'title': 'Top 50 Nonstop English Jukebox Mix 2026',
+                      'channelTitle': 'Everpop Radio',
+                      'channelId': 'ch_spam',
+                      'publishedAt': '2026-01-01T00:00:00Z',
+                    },
+                  },
+                  {
+                    'id': {'videoId': 'v_long'},
+                    'snippet': {
+                      'title': 'SZA - Snooze (Extended Session)',
+                      'channelTitle': 'Random Mixer',
+                      'channelId': 'ch_long',
+                      'publishedAt': '2025-01-01T00:00:00Z',
+                    },
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          if (request.url.path.endsWith('/videos')) {
+            return http.Response(
+              jsonEncode({
+                'items': [
+                  {
+                    'id': 'v_single',
+                    'contentDetails': {'duration': 'PT3M50S'},
+                  },
+                  {
+                    'id': 'v_jukebox',
+                    'contentDetails': {'duration': 'PT45M00S'},
+                  },
+                  {
+                    'id': 'v_long',
+                    'contentDetails': {'duration': 'PT18M10S'},
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          return http.Response('{}', 404);
+        });
+
+        final yt = YouTubeProvider(
+          httpClient: MuseHttpClient(client: mockClient),
+          apiKey: 'k',
+        );
+
+        final regular = await yt.search(
+          const SearchQuery(
+            text: 'The Weeknd',
+            entityType: SearchEntityType.all,
+          ),
+        );
+        expect(regular.tracks.map((t) => t.id), ['yt_vid_v_single']);
+        expect(regular.artists.map((a) => a.name), ['The Weeknd']);
+
+        final extended = await yt.search(
+          const SearchQuery(
+            text: 'SZA',
+            entityType: SearchEntityType.tracks,
+            allowLongMixes: true,
+          ),
+        );
+        expect(
+          extended.tracks.map((t) => t.id),
+          containsAll(['yt_vid_v_single', 'yt_vid_v_jukebox', 'yt_vid_v_long']),
+        );
+      },
+    );
   });
 
   group('ITunesProvider', () {

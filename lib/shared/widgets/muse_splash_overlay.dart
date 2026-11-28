@@ -73,49 +73,51 @@ class _MuseSplashOverlayState extends State<MuseSplashOverlay>
 
   @override
   Widget build(BuildContext context) {
-    if (_dismissed) return widget.child;
-
     final textTheme = Theme.of(context).textTheme;
 
+    // Keep widget.child in a permanent Stack slot even after _dismissed so the
+    // root Navigator / Overlay / MediaQuery tree is never reparented mid-session.
     return Stack(
       fit: StackFit.expand,
       children: [
         widget.child,
-        IgnorePointer(
-          ignoring: _fadingOut,
-          child: AnimatedOpacity(
-            duration: const Duration(milliseconds: 360),
-            opacity: _fadingOut ? 0.0 : 1.0,
-            child: MuseAmbientBackdrop(
-              child: Center(
-                child: AnimatedBuilder(
-                  animation: _ctrl,
-                  builder: (context, _) => Opacity(
-                    opacity: _fadeIn.value,
-                    child: Transform.scale(
-                      scale: _scale.value,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const MuseLogoMark(size: 96),
-                          const SizedBox(height: MuseSpacing.xl),
-                          Text(
-                            'MUSE',
-                            style: textTheme.displaySmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 6.0,
-                              color: MuseColors.textPrimary,
+        if (!_dismissed)
+          IgnorePointer(
+            ignoring: _fadingOut,
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 360),
+              opacity: _fadingOut ? 0.0 : 1.0,
+              child: MuseAmbientBackdrop(
+                child: Center(
+                  child: AnimatedBuilder(
+                    animation: _ctrl,
+                    builder: (context, _) => Opacity(
+                      opacity: _fadeIn.value,
+                      child: Transform.scale(
+                        scale: _scale.value,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const MuseLogoMark(size: 96),
+                            const SizedBox(height: MuseSpacing.xl),
+                            Text(
+                              'MUSE',
+                              style: textTheme.displaySmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 6.0,
+                                color: MuseColors.textPrimary,
+                              ),
                             ),
-                          ),
-                          const SizedBox(height: MuseSpacing.xs),
-                          Text(
-                            'Songs · Mixes · Discovery',
-                            style: textTheme.bodyMedium?.copyWith(
-                              color: MuseColors.primaryLight,
-                              letterSpacing: 0.8,
+                            const SizedBox(height: MuseSpacing.xs),
+                            Text(
+                              'Songs · Mixes · Discovery',
+                              style: textTheme.bodyMedium?.copyWith(
+                                color: MuseColors.primaryLight,
+                                letterSpacing: 0.8,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -123,7 +125,6 @@ class _MuseSplashOverlayState extends State<MuseSplashOverlay>
               ),
             ),
           ),
-        ),
       ],
     );
   }

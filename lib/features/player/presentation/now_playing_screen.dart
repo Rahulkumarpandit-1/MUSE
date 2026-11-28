@@ -244,20 +244,30 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                   ),
                                 ],
                               )
-                            : AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 220),
-                                child: _showLyrics
-                                    ? _InlineLyricsPanel(
-                                        key: const ValueKey('lyrics'),
-                                        item: item,
-                                      )
-                                    : Center(
-                                        key: const ValueKey('media'),
+                            : Column(
+                                children: [
+                                  // Keep _MediaDisplayPanel mounted in a stable slot (never inside
+                                  // AnimatedSwitcher) so YoutubePlayer's OverlayPortal never lingers
+                                  // deactivated across route transitions or Lyrics toggles.
+                                  if (!_showLyrics || item.isYouTube)
+                                    Expanded(
+                                      flex: _showLyrics ? 4 : 10,
+                                      child: Center(
                                         child: _MediaDisplayPanel(
                                           item: item,
                                           isPlaying: isPlaying,
                                         ),
                                       ),
+                                    ),
+                                  if (_showLyrics) ...[
+                                    if (item.isYouTube)
+                                      const SizedBox(height: MuseSpacing.sm),
+                                    Expanded(
+                                      flex: item.isYouTube ? 6 : 10,
+                                      child: _InlineLyricsPanel(item: item),
+                                    ),
+                                  ],
+                                ],
                               ),
                       ),
 
@@ -554,11 +564,22 @@ class _ControlDeck extends ConsumerWidget {
                 color: MuseColors.errorContainer,
                 borderRadius: MuseSpacing.borderRadiusMd,
               ),
-              child: Text(
-                errorMessage,
-                style: textTheme.bodySmall?.copyWith(
-                  color: MuseColors.textPrimary,
-                ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      errorMessage,
+                      style: textTheme.bodySmall?.copyWith(
+                        color: MuseColors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  if (hasNext)
+                    TextButton(
+                      onPressed: notifier.skipToNext,
+                      child: const Text('Skip'),
+                    ),
+                ],
               ),
             ),
           ],
@@ -833,12 +854,11 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
   yt_iframe.YoutubePlayerController? _ytController;
   StreamSubscription<yt_iframe.YoutubePlayerValue>? _stateSub;
   StreamSubscription<yt_iframe.YoutubeVideoState>? _videoStateSub;
-  Timer? _retryTimer;
-  Timer? _watchdogTimer;
   int _lastSeekRevision = 0;
   bool _streamStarted = false;
   bool _fetchedDuration = false;
   bool _handledError = false;
+  String? _activeVideoId;
 
   bool get _supportsInlineIframe =>
       kIsWeb || Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
@@ -853,14 +873,13 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
   @override
   void didUpdateWidget(covariant _YoutubeSongStage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final oldVid = oldWidget.item.youtubeVideoId;
     final newVid = widget.item.youtubeVideoId;
 
-    if (oldVid != newVid && newVid != null && newVid.isNotEmpty) {
+    if (_activeVideoId != newVid && newVid != null && newVid.isNotEmpty) {
+      _activeVideoId = newVid;
       _fetchedDuration = false;
       _handledError = false;
       setState(() => _streamStarted = false);
-      _armWatchdogs(newVid);
       final controller = _ytController;
       if (controller != null) {
         unawaited(controller.loadVideoById(videoId: newVid));
@@ -880,28 +899,11 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
     }
   }
 
-  void _armWatchdogs(String videoId) {
-    _retryTimer?.cancel();
-    _watchdogTimer?.cancel();
-    _retryTimer = Timer(const Duration(seconds: 3), () {
-      if (!mounted || _streamStarted || _handledError) return;
-      final c = _ytController;
-      if (c != null && widget.isPlaying) {
-        unawaited(c.playVideo());
-      }
-    });
-    _watchdogTimer = Timer(const Duration(seconds: 8), () {
-      if (!mounted || _streamStarted || _handledError) return;
-      _handleStreamFailure(videoId);
-    });
-  }
-
-  void _handleStreamFailure(String videoId) {
+  void _handleStreamError(String videoId, yt_iframe.YoutubeError error) {
     if (_handledError || !mounted) return;
     _handledError = true;
-    _retryTimer?.cancel();
-    _watchdogTimer?.cancel();
     setState(() => _streamStarted = false);
+    if (error == yt_iframe.YoutubeError.none) return;
     unawaited(
       ref
           .read(playerProvider.notifier)
@@ -918,19 +920,20 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
       return;
     }
 
-    _armWatchdogs(videoId);
+    _activeVideoId = videoId;
     final controller = yt_iframe.YoutubePlayerController.fromVideoId(
       videoId: videoId,
       autoPlay: true,
       params: const yt_iframe.YoutubePlayerParams(
-        showControls: false,
+        showControls: true,
         showFullscreenButton: false,
         enableCaption: false,
         showVideoAnnotations: false,
         playsInline: true,
         strictRelatedVideos: true,
         privacyEnhancedMode: false,
-        pointerEvents: yt_iframe.PointerEvents.none,
+        origin: 'https://www.youtube.com',
+        pointerEvents: yt_iframe.PointerEvents.auto,
         videoStateUpdateInterval: 500,
       ),
     );
@@ -942,7 +945,7 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
 
       if (value.hasError) {
         final failedId = widget.item.youtubeVideoId ?? videoId;
-        _handleStreamFailure(failedId);
+        _handleStreamError(failedId, value.error);
         return;
       }
 
@@ -952,8 +955,6 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
 
       switch (value.playerState) {
         case yt_iframe.PlayerState.playing:
-          _retryTimer?.cancel();
-          _watchdogTimer?.cancel();
           _handledError = false;
           if (!_streamStarted) {
             setState(() => _streamStarted = true);
@@ -964,14 +965,20 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
             unawaited(_syncDurationOnce(controller));
           }
         case yt_iframe.PlayerState.paused:
+          if (!_streamStarted) {
+            setState(() => _streamStarted = true);
+          }
           notifier.updateExternalPlayback(status: PlaybackStatus.paused);
         case yt_iframe.PlayerState.buffering:
           notifier.updateExternalPlayback(status: PlaybackStatus.buffering);
+        case yt_iframe.PlayerState.cued:
+          if (ref.read(playerProvider).isPlaying) {
+            unawaited(controller.playVideo());
+          }
         case yt_iframe.PlayerState.ended:
           unawaited(notifier.onExternalPlaybackEnded());
         case yt_iframe.PlayerState.unknown:
         case yt_iframe.PlayerState.unStarted:
-        case yt_iframe.PlayerState.cued:
           break;
       }
     });
@@ -1001,8 +1008,6 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
 
   @override
   void dispose() {
-    _retryTimer?.cancel();
-    _watchdogTimer?.cancel();
     _videoStateSub?.cancel();
     _stateSub?.cancel();
     _ytController?.close();
@@ -1107,7 +1112,7 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
                     aspectRatio: 16 / 9,
                   ),
                   IgnorePointer(
-                    ignoring: _streamStarted,
+                    ignoring: true,
                     child: AnimatedOpacity(
                       duration: const Duration(milliseconds: 220),
                       opacity: _streamStarted ? 0.0 : 1.0,
@@ -1162,7 +1167,7 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
 // ── Inline Synced Lyrics Panel ─────────────────────────────────────────
 
 class _InlineLyricsPanel extends ConsumerWidget {
-  const _InlineLyricsPanel({required this.item, super.key});
+  const _InlineLyricsPanel({required this.item});
 
   final PlayableItem item;
 

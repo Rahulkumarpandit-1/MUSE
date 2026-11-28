@@ -125,6 +125,8 @@ class RadioController extends Notifier<RadioState> {
       RadioMode.genre => RadioDiscoveryPresets.genres.first,
       RadioMode.language => RadioDiscoveryPresets.languages.first,
       RadioMode.country => RadioDiscoveryPresets.countries.first,
+      RadioMode.extendedMixes =>
+        RadioDiscoveryPresets.extendedMixCategories.first,
       RadioMode.artist => '',
     };
 

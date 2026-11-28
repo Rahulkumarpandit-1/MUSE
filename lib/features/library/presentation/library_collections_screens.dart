@@ -10,6 +10,7 @@ import '../../../data/models/track.dart';
 import '../../../shared/widgets/lyrics_sheet.dart';
 import '../../../shared/widgets/muse_artwork.dart';
 import '../../../shared/widgets/source_badge.dart';
+import '../../../shared/widgets/track_actions_sheet.dart';
 import '../../../shared/widgets/track_list_tile.dart';
 import '../../artists/presentation/artist_detail_sheet.dart';
 import '../../player/domain/playback_models.dart';
@@ -171,10 +172,8 @@ class LikedTracksScreen extends ConsumerWidget {
               accentColor:
                   primary?.providerType.accentColor ?? MuseColors.primary,
               imageUrl: track.artworkUrl,
-              sourceLabel: primary == null
-                  ? 'Metadata'
-                  : primary.isPreviewClip
-                  ? 'Preview'
+              sourceLabel: primary == null || primary.isPreviewClip
+                  ? ''
                   : primary.providerType.uiLabel,
               sourceColor:
                   primary?.providerType.accentColor ?? MuseColors.tertiary,
@@ -187,6 +186,12 @@ class LikedTracksScreen extends ConsumerWidget {
               onToggleLike: () => playerNotifier.toggleLikeTrack(track),
               onAddToPlaylist: () => showAddToPlaylistSheet(context, track),
               onViewLyrics: () => _openLyricsForTrack(context, track),
+              onMoreActions: () => showTrackActionsSheet(
+                context,
+                ref,
+                track: track,
+                queueContext: tracks,
+              ),
             );
           },
         );

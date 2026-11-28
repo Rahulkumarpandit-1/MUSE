@@ -406,7 +406,46 @@ class LocalRecommendationEngine {
       );
     }
 
-    // Mix 3: Top Genre Mix (when user has genre preference distinct from Electro)
+    // Mix 3: Auto Heavy-Rotation Singer Playlist (expands with new discoveries)
+    if (profile.topArtists.isNotEmpty) {
+      final favArtist = profile.topArtists.first;
+      final favWeight = profile.artistWeights[favArtist] ?? 0;
+      if (favWeight >= 2.2) {
+        final favLower = favArtist.toLowerCase();
+        final byArtist = playable
+            .where((t) => t.artistName.toLowerCase().contains(favLower))
+            .toList();
+        final topGenreLower = profile.topGenres.isNotEmpty
+            ? profile.topGenres.first.toLowerCase()
+            : '';
+        final similarFresh = playable
+            .where(
+              (t) =>
+                  !t.artistName.toLowerCase().contains(favLower) &&
+                  (topGenreLower.isEmpty || _matchesGenre(t, topGenreLower)),
+            )
+            .take(6)
+            .toList();
+        final combined = <Track>[...byArtist.take(8), ...similarFresh];
+        if (combined.isNotEmpty) {
+          mixes.add(
+            RecommendationMix(
+              id: 'rec_top_artist_auto',
+              title: '$favArtist Heavy Rotation',
+              subtitle:
+                  'Auto playlist from your plays · ${combined.length} tracks & fresh picks',
+              badgeLabel: 'AUTO MIX',
+              accentColor: const Color(0xFFF29B6E),
+              icon: Icons.queue_music_rounded,
+              tracks: combined,
+              artworkUrl: _firstArtwork(combined),
+            ),
+          );
+        }
+      }
+    }
+
+    // Mix 4: Top Genre Mix (when user has genre preference distinct from Electro)
     if (profile.topGenres.isNotEmpty) {
       final favGenre = profile.topGenres.first;
       final lowerFav = favGenre.toLowerCase();

@@ -90,6 +90,7 @@ class _RadioScreenState extends ConsumerState<RadioScreen> {
       RadioMode.genre => RadioDiscoveryPresets.genres,
       RadioMode.language => RadioDiscoveryPresets.languages,
       RadioMode.country => RadioDiscoveryPresets.countries,
+      RadioMode.extendedMixes => RadioDiscoveryPresets.extendedMixCategories,
       RadioMode.artist => artistSeeds,
       RadioMode.stations => const <String>[],
     };
@@ -209,6 +210,8 @@ class _RadioScreenState extends ConsumerState<RadioScreen> {
                                   'Enter language (e.g. Hindi, French, Japanese)…',
                                 RadioMode.country =>
                                   'Enter country (e.g. India, Brazil, Japan)…',
+                                RadioMode.extendedMixes =>
+                                  'Enter mix mood or category (e.g. Electro, Bollywood, Chill)…',
                               },
                               prefixIcon: Icon(
                                 state.mode.icon,

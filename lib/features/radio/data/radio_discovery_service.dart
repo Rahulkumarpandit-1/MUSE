@@ -36,7 +36,7 @@ class RadioDiscoveryService {
   Future<GeneratedRadioMix> generateFacetRadio({
     required RadioMode mode,
     required String facet,
-    int limit = 24,
+    int limit = 25,
   }) async {
     final cleanFacet = facet.trim();
     if (cleanFacet.isEmpty) {
@@ -52,6 +52,8 @@ class RadioDiscoveryService {
       case RadioMode.language:
         language = cleanFacet;
       case RadioMode.genre:
+        tag = cleanFacet.toLowerCase();
+      case RadioMode.extendedMixes:
         tag = cleanFacet.toLowerCase();
       case RadioMode.stations:
         tag = cleanFacet.toLowerCase();
@@ -98,12 +100,17 @@ class RadioDiscoveryService {
         try {
           searchResults = await searchRepository.search(
             SearchQuery(
-              text: cleanFacet,
+              text: mode == RadioMode.extendedMixes
+                  ? '$cleanFacet nonstop mix playlist'
+                  : cleanFacet,
               entityType: SearchEntityType.tracks,
               country: country,
               language: language,
-              genre: mode == RadioMode.genre ? cleanFacet : null,
-              limitPerProvider: 10,
+              genre: mode == RadioMode.genre || mode == RadioMode.extendedMixes
+                  ? cleanFacet
+                  : null,
+              limitPerProvider: 20,
+              allowLongMixes: mode == RadioMode.extendedMixes,
             ),
           );
         } on AppFailure catch (e) {
@@ -119,16 +126,20 @@ class RadioDiscoveryService {
     final titleSuffix = switch (mode) {
       RadioMode.country => '$cleanFacet Radio',
       RadioMode.language => '$cleanFacet Language Radio',
-      RadioMode.genre => '$cleanFacet Radio',
+      RadioMode.genre => '$cleanFacet Mix',
+      RadioMode.extendedMixes => '$cleanFacet Extended Mixes',
       RadioMode.stations => 'Stations · "$cleanFacet"',
       RadioMode.artist => '$cleanFacet Radio',
     };
 
     return _assembleMix(
       title: titleSuffix,
-      subtitle: mode == RadioMode.stations
-          ? 'Live broadcasts matching "$cleanFacet"'
-          : 'Matching live broadcasts & playable tracks for $cleanFacet',
+      subtitle: switch (mode) {
+        RadioMode.stations => 'Live broadcasts matching "$cleanFacet"',
+        RadioMode.extendedMixes =>
+          'Long-form DJ sets & curated playlists for $cleanFacet',
+        _ => 'Continuous playable tracks & live broadcasts for $cleanFacet',
+      },
       mode: mode,
       tracks: searchResults.tracks,
       stations: stations,
@@ -143,7 +154,7 @@ class RadioDiscoveryService {
     required String artistName,
     List<String> seedGenres = const [],
     String? country,
-    int limit = 20,
+    int limit = 25,
   }) async {
     final cleanArtist = artistName.trim();
     final warnings = <String>[];

@@ -273,6 +273,49 @@ void main() {
         expect(topThreeArtists.length, 2);
       },
     );
+
+    test(
+      'auto-creates heavy-rotation singer playlist and expands it with matching genre discoveries',
+      () {
+        final liked = _makeTrack(
+          id: 'a1',
+          title: 'Starboy',
+          artist: 'The Weeknd',
+          genres: const ['R&B'],
+        );
+        final otherBySame = _makeTrack(
+          id: 'a2',
+          title: 'Blinding Lights',
+          artist: 'The Weeknd',
+          genres: const ['R&B'],
+        );
+        final freshDiscovery = _makeTrack(
+          id: 'f1',
+          title: 'Snooze',
+          artist: 'SZA',
+          genres: const ['R&B'],
+        );
+
+        final snapshot = LibrarySnapshot(
+          likedTracks: [LikedTrackEntry(track: liked, likedAt: DateTime.now())],
+        );
+
+        final result = engine.scoreCatalog(
+          library: snapshot,
+          candidates: [liked, otherBySame, freshDiscovery],
+        );
+
+        final autoMix = result.mixes
+            .where((m) => m.id == 'rec_top_artist_auto')
+            .firstOrNull;
+        expect(autoMix, isNotNull);
+        expect(autoMix!.title, 'The Weeknd Heavy Rotation');
+        expect(
+          autoMix.tracks.map((t) => t.id),
+          containsAll(['a1', 'a2', 'f1']),
+        );
+      },
+    );
   });
 
   group('recommendationsProvider integration', () {

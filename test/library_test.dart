@@ -264,10 +264,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Your Library'), findsOneWidget);
-        expect(
-          find.text('1 saved track(s) · SQLite persisted'),
-          findsOneWidget,
-        );
+        expect(find.text('1 saved track(s)'), findsOneWidget);
 
         await tester.scrollUntilVisible(
           find.text('Harbor Mix'),

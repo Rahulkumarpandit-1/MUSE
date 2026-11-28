@@ -36,7 +36,9 @@ class YouTubeProvider implements SearchableMusicProvider {
   Future<ProviderSearchOutcome> search(
     SearchQuery query, {
     bool skipDurationsLookup = false,
+    bool? allowLongMixes,
   }) async {
+    final includeMixes = allowLongMixes ?? query.allowLongMixes;
     final wantsTracks =
         query.entityType == SearchEntityType.all ||
         query.entityType == SearchEntityType.tracks;
@@ -49,8 +51,12 @@ class YouTubeProvider implements SearchableMusicProvider {
     }
 
     final stopwatch = Stopwatch()..start();
-    final limit = query.limitPerProvider.clamp(1, 15).toString();
-    final searchTerm = _normalizeSongSearchQuery(query.text, query.entityType);
+    final limit = query.limitPerProvider.clamp(1, 20).toString();
+    final searchTerm = _normalizeSongSearchQuery(
+      query.text,
+      query.entityType,
+      allowLongMixes: includeMixes,
+    );
 
     final searchUri = Uri.https(_host, '/youtube/v3/search', {
       'part': 'snippet',
@@ -84,9 +90,10 @@ class YouTubeProvider implements SearchableMusicProvider {
       return ProviderSearchOutcome(providerType: providerType);
     }
 
-    final tracks = <Track>[];
+    final rawTracks = <Track>[];
     final artistsByKey = <String, Artist>{};
     final videoIds = <String>[];
+    final embedPreferred = <String>{};
 
     for (final item in items) {
       if (item is! Map<String, dynamic>) continue;
@@ -101,18 +108,26 @@ class YouTubeProvider implements SearchableMusicProvider {
         (snippet['title'] as String?)?.trim() ?? '',
       );
       if (videoId.isEmpty || rawTitle.isEmpty) continue;
+      if (!includeMixes && isCompilationTitle(rawTitle)) {
+        continue;
+      }
 
-      final channelTitle = _cleanChannelTitle(
-        _decodeHtmlEntities(
-          (snippet['channelTitle'] as String?)?.trim() ?? 'Music Artist',
-        ),
+      final rawChannel = _decodeHtmlEntities(
+        (snippet['channelTitle'] as String?)?.trim() ?? 'Music Artist',
       );
+      final channelLower = rawChannel.toLowerCase();
+      if (channelLower.contains('- topic') ||
+          rawTitle.toLowerCase().contains('official audio') ||
+          rawTitle.toLowerCase().contains('lyric')) {
+        embedPreferred.add(videoId);
+      }
+      final channelTitle = _cleanChannelTitle(rawChannel);
       final channelId = (snippet['channelId'] as String?)?.trim() ?? videoId;
       final parsed = _extractSingerAndTitle(rawTitle, channelTitle);
       final artworkUrl = _extractThumbnailUrl(snippet['thumbnails']);
       final publishedAt = (snippet['publishedAt'] as String?)?.trim();
 
-      if (wantsArtists) {
+      if (wantsArtists && !isCompilationArtistName(parsed.artist)) {
         final artistKey = parsed.artist.toLowerCase();
         artistsByKey.putIfAbsent(
           artistKey,
@@ -129,7 +144,7 @@ class YouTubeProvider implements SearchableMusicProvider {
 
       if (wantsTracks) {
         videoIds.add(videoId);
-        tracks.add(
+        rawTracks.add(
           Track(
             id: 'yt_vid_$videoId',
             title: parsed.title,
@@ -144,7 +159,9 @@ class YouTubeProvider implements SearchableMusicProvider {
                 providerTrackId: videoId,
                 availability: PlaybackAvailability.embeddedPlayer,
                 externalUrl: 'https://www.youtube.com/watch?v=$videoId',
-                attributionText: 'Full Song Stream',
+                attributionText: includeMixes
+                    ? 'Extended Mix'
+                    : 'Full Song Stream',
                 supportsBackgroundPlayback: false,
               ),
             ],
@@ -156,22 +173,118 @@ class YouTubeProvider implements SearchableMusicProvider {
     // Best-effort lookup of video durations via `videos.list` (1 quota unit).
     if (!skipDurationsLookup && videoIds.isNotEmpty) {
       final durations = await _fetchDurations(videoIds);
-      for (int i = 0; i < tracks.length; i++) {
-        final vid = tracks[i].sources.first.providerTrackId;
+      for (int i = 0; i < rawTracks.length; i++) {
+        final vid = rawTracks[i].sources.first.providerTrackId;
         final dur = durations[vid];
         if (dur != null) {
-          tracks[i] = tracks[i].copyWith(duration: dur);
+          rawTracks[i] = rawTracks[i].copyWith(duration: dur);
         }
       }
     }
+
+    // Filter out >10 minute compilation/jukebox videos when building song/artist
+    // feeds unless the caller explicitly requested Extended Mixes.
+    final tracks = includeMixes
+        ? rawTracks
+        : rawTracks
+              .where(
+                (t) =>
+                    t.duration == null ||
+                    t.duration! <= const Duration(minutes: 10),
+              )
+              .toList();
+
+    // Put official audio / Topic uploads first when not requesting long mixes.
+    if (!includeMixes && embedPreferred.isNotEmpty && tracks.length > 1) {
+      tracks.sort((a, b) {
+        final aPref = embedPreferred.contains(
+          a.sources.firstOrNull?.providerTrackId ?? '',
+        );
+        final bPref = embedPreferred.contains(
+          b.sources.firstOrNull?.providerTrackId ?? '',
+        );
+        if (aPref == bPref) return 0;
+        return aPref ? -1 : 1;
+      });
+    }
+
+    final survivingArtistKeys = {
+      for (final t in tracks) t.artistName.toLowerCase(),
+    };
+    final filteredArtists = (!includeMixes && wantsTracks)
+        ? artistsByKey.entries
+              .where((e) => survivingArtistKeys.contains(e.key))
+              .map((e) => e.value)
+              .toList()
+        : artistsByKey.values.toList();
 
     stopwatch.stop();
     return ProviderSearchOutcome(
       providerType: providerType,
       tracks: tracks,
-      artists: artistsByKey.values.toList(),
+      artists: filteredArtists,
       latency: stopwatch.elapsed,
     );
+  }
+
+  /// Fetches longer community/DJ mix sessions for the Stations Extended Mixes shelf.
+  Future<List<Track>> fetchExtendedMixes(
+    String queryText, {
+    int limit = 12,
+  }) async {
+    if (!isConfigured || queryText.trim().isEmpty) return const [];
+    final outcome = await search(
+      SearchQuery(
+        text: '${queryText.trim()} non stop mix playlist',
+        entityType: SearchEntityType.tracks,
+        limitPerProvider: limit,
+      ),
+      allowLongMixes: true,
+    );
+    return outcome.tracks;
+  }
+
+  /// Returns true when a title looks like a multi-song compilation, jukebox, or megamix.
+  static bool isCompilationTitle(String title) {
+    final lower = title.toLowerCase();
+    const spamTokens = [
+      'nonstop',
+      'non-stop',
+      'jukebox',
+      'megamix',
+      'mashup',
+      'full album',
+      '1 hour',
+      '2 hour',
+      'songs 202',
+      'hits mix',
+      'back to back',
+      'compilation',
+      'top 50',
+      'top 40',
+      'top 20',
+      'top 100',
+      'playlist',
+      'best of 202',
+    ];
+    return spamTokens.any(lower.contains);
+  }
+
+  /// Returns true when a parsed channel/artist name looks like an aggregator channel.
+  static bool isCompilationArtistName(String name) {
+    final lower = name.toLowerCase();
+    const aggregatorTokens = [
+      'radio',
+      'jukebox',
+      'playlist',
+      'top songs',
+      'trending songs',
+      'hits mix',
+      'music mix',
+      'club mix',
+      'lyrics channel',
+    ];
+    return aggregatorTokens.any(lower.contains);
   }
 
   /// Fast single-roundtrip resolver for finding an embeddable audio/lyric
@@ -184,7 +297,7 @@ class YouTubeProvider implements SearchableMusicProvider {
       SearchQuery(
         text: queryText,
         entityType: SearchEntityType.tracks,
-        limitPerProvider: excludeVideoIds.isEmpty ? 3 : 5,
+        limitPerProvider: excludeVideoIds.isEmpty ? 4 : 6,
       ),
       skipDurationsLookup: true,
     );
@@ -199,11 +312,16 @@ class YouTubeProvider implements SearchableMusicProvider {
 
   /// Biases user searches toward official audio / song uploads rather than
   /// music-video interviews or reaction clips unless explicitly requested.
-  String _normalizeSongSearchQuery(String raw, SearchEntityType entityType) {
+  String _normalizeSongSearchQuery(
+    String raw,
+    SearchEntityType entityType, {
+    bool allowLongMixes = false,
+  }) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty || entityType == SearchEntityType.artists) {
       return trimmed;
     }
+    if (allowLongMixes) return trimmed;
     final lower = trimmed.toLowerCase();
     const qualifiers = [
       'audio',

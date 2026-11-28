@@ -30,6 +30,12 @@ enum RadioMode {
     subtitle: 'Top music & stations from around the globe',
     icon: Icons.public_rounded,
   ),
+  extendedMixes(
+    label: 'Extended Mixes',
+    title: 'Extended Mixes & Sets',
+    subtitle: 'Longer DJ sets, playlists & non-stop genre mixes',
+    icon: Icons.queue_music_rounded,
+  ),
   stations(
     label: 'Live Radio',
     title: 'Live Broadcast Radio',
@@ -95,6 +101,15 @@ abstract final class RadioDiscoveryPresets {
     'Billie Eilish',
     'AP Dhillon',
     'Bruno Mars',
+  ];
+
+  static const List<String> extendedMixCategories = [
+    'Electro',
+    'English Pop',
+    'Bollywood',
+    'Punjabi',
+    'Chill Synth',
+    'Workout Beats',
   ];
 }
 

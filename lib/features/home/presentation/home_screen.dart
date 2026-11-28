@@ -52,14 +52,16 @@ class HomeScreen extends ConsumerWidget {
     final homeDiscovery = ref.watch(homeDiscoveryProvider);
     final recommendations = ref.watch(recommendationsProvider);
     final globalChartsAsync = ref.watch(globalTopSongsProvider);
+    final electroFeed = ref.watch(electroFeedProvider).value ?? const <Track>[];
     final config = ref.watch(museConfigProvider).value ?? const MuseConfig();
     final liveTracks = homeDiscovery.liveTracks;
     final liveArtists = homeDiscovery.liveArtists;
     final liveAlbums = homeDiscovery.liveAlbums;
     final playableLiveTracks = liveTracks.where((t) => t.isPlayable).toList();
     final chartTopSongs = globalChartsAsync.value?.topSongs ?? const <Track>[];
-    final chartElectroSongs =
-        globalChartsAsync.value?.electroSongs ?? const <Track>[];
+    final chartElectroSongs = electroFeed.isNotEmpty
+        ? electroFeed
+        : (globalChartsAsync.value?.electroSongs ?? const <Track>[]);
     final isLiveHome = ref.read(homeAutoLoadProvider);
 
     final filteredTracks =
@@ -210,6 +212,16 @@ class HomeScreen extends ConsumerWidget {
     }
 
     Future<void> playElectroMix() async {
+      if (chartElectroSongs.isNotEmpty) {
+        final queue = chartElectroSongs
+            .where((t) => t.isPlayable)
+            .map(PlayableItem.fromTrack)
+            .toList();
+        if (queue.isNotEmpty) {
+          await playerNotifier.playQueue(queue);
+          return;
+        }
+      }
       final electroMix = recommendations.mixes
           .where((m) => m.id == 'rec_electro')
           .firstOrNull;
@@ -222,11 +234,6 @@ class HomeScreen extends ConsumerWidget {
           await playerNotifier.playQueue(queue);
           return;
         }
-      }
-      if (chartElectroSongs.isNotEmpty) {
-        final queue = chartElectroSongs.map(PlayableItem.fromTrack).toList();
-        await playerNotifier.playQueue(queue);
-        return;
       }
       ref.read(homeFilterProvider.notifier).select('Electronic');
       if (isLiveHome) {
@@ -245,6 +252,97 @@ class HomeScreen extends ConsumerWidget {
       }
       await playSomething();
     }
+
+    Future<void> exploreInterest(String interest) async {
+      final lower = interest.toLowerCase();
+      if (lower == 'electro') {
+        await playElectroMix();
+        return;
+      }
+      if (lower == 'for your vibe') {
+        await playSomething();
+        return;
+      }
+      final pool = <Track>[
+        ...recommendations.rankedTracks.map((r) => r.track),
+        ...playableLiveTracks,
+        ...chartTopSongs,
+        ...chartElectroSongs,
+      ];
+      final matching = pool.where((t) {
+        if (lower == 'english') {
+          return (t.language ?? '').toLowerCase() == 'english' ||
+              t.genres.any(
+                (g) =>
+                    g.toLowerCase().contains('pop') ||
+                    g.toLowerCase().contains('english'),
+              );
+        }
+        return t.artistName.toLowerCase().contains(lower) ||
+            t.genres.any((g) => g.toLowerCase().contains(lower)) ||
+            t.title.toLowerCase().contains(lower);
+      }).toList();
+      if (matching.length >= 3) {
+        final ok = await playerNotifier.playSomething(matching);
+        if (ok) return;
+      }
+      ref.read(homeFilterProvider.notifier).select(interest);
+      if (isLiveHome) {
+        await ref
+            .read(homeDiscoveryProvider.notifier)
+            .loadForFilter(interest, forceRefresh: true);
+        final loaded = ref.read(homeDiscoveryProvider).liveTracks;
+        final ok = await playerNotifier.playSomething(loaded);
+        if (ok) return;
+      }
+      await playSomething();
+    }
+
+    Future<void> saveMixPlaylist(RecommendationMix mix) async {
+      if (mix.tracks.isEmpty) return;
+      final lib = ref.read(libraryControllerProvider.notifier);
+      final existing = libSnapshot.playlists
+          .where((p) => p.name.toLowerCase() == mix.title.toLowerCase())
+          .firstOrNull;
+      final playlist =
+          existing ??
+          await lib.createPlaylist(name: mix.title, description: mix.subtitle);
+      var added = 0;
+      for (final track in mix.tracks) {
+        if (await lib.addTrackToPlaylist(
+          playlistId: playlist.id,
+          track: track,
+        )) {
+          added++;
+        }
+      }
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              added > 0
+                  ? 'Saved "$added" new track(s) to "${playlist.name}"'
+                  : '"${playlist.name}" is already up to date',
+            ),
+          ),
+        );
+    }
+
+    final dynamicInterests = <String>{
+      'Electro',
+      'English',
+      ...recommendations.profile.topArtists.take(2),
+      ...recommendations.profile.topGenres
+          .where(
+            (g) =>
+                g.toLowerCase() != 'electronic' &&
+                g.toLowerCase() != 'electro' &&
+                g.toLowerCase() != 'english',
+          )
+          .take(2),
+    }.toList();
 
     void handleTrackTap(MockTrack track) {
       playMockLive(track);
@@ -349,9 +447,13 @@ class HomeScreen extends ConsumerWidget {
                     IconButton(
                       icon: const Icon(Icons.refresh_rounded),
                       tooltip: 'Refresh discovery',
-                      onPressed: () => ref
-                          .read(homeDiscoveryProvider.notifier)
-                          .loadForFilter(selectedFilter, forceRefresh: true),
+                      onPressed: () {
+                        ref.invalidate(globalTopSongsProvider);
+                        ref.invalidate(electroFeedProvider);
+                        ref
+                            .read(homeDiscoveryProvider.notifier)
+                            .loadForFilter(selectedFilter, forceRefresh: true);
+                      },
                     ),
                   IconButton(
                     icon: const Icon(Icons.history_rounded),
@@ -415,13 +517,11 @@ class HomeScreen extends ConsumerWidget {
                       const SizedBox(height: MuseSpacing.lg),
                     ],
 
-                    // ── Play Something Discovery Hero ───────
+                    // ── Compact Quick-Start & Interest Bar ─
                     _PlaySomethingCard(
-                      tasteSummary: recommendations.profile.topGenres.isNotEmpty
-                          ? 'Tailored around ${recommendations.profile.topGenres.take(2).join(' & ')} · Electro & fresh hits'
-                          : 'Unsure what to play first? Start a tailored mix in one tap',
+                      interests: dynamicInterests,
                       onPlaySomething: playSomething,
-                      onPlayElectro: playElectroMix,
+                      onSelectInterest: exploreInterest,
                     ),
                     const SizedBox(height: MuseSpacing.lg),
 
@@ -461,6 +561,42 @@ class HomeScreen extends ConsumerWidget {
                       },
                     ),
                     const SizedBox(height: MuseSpacing.xxl),
+
+                    if (chartElectroSongs.isNotEmpty) ...[
+                      MuseSectionHeader(
+                        title: 'Electro & Synth Pulse',
+                        subtitle:
+                            'Electronic anthems, melodic synth & dance energy',
+                        actionLabel: 'Play Electro',
+                        onAction: playElectroMix,
+                      ),
+                      const SizedBox(height: MuseSpacing.md),
+                      SizedBox(
+                        height: 196,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: chartElectroSongs.take(10).length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(width: MuseSpacing.md),
+                          itemBuilder: (_, i) {
+                            final track = chartElectroSongs[i];
+                            return MuseMediaCard(
+                              width: 146,
+                              title: track.title,
+                              subtitle: track.artistName,
+                              accentColor: const Color(0xFF7B5CFF),
+                              imageUrl: track.artworkUrl,
+                              fallbackIcon: Icons.bolt_rounded,
+                              onTap: () => playRealTrack(
+                                track,
+                                customQueue: chartElectroSongs,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: MuseSpacing.xxl),
+                    ],
 
                     if (chartTopSongs.isNotEmpty) ...[
                       MuseSectionHeader(
@@ -599,6 +735,7 @@ class HomeScreen extends ConsumerWidget {
                             imageUrl: mix.artworkUrl,
                             fallbackIcon: mix.icon,
                             badgeLabel: mix.badgeLabel,
+                            onSave: () => saveMixPlaylist(mix),
                             onTap: () {
                               if (mix.tracks.isEmpty) return;
                               final queue = mix.tracks
@@ -891,86 +1028,108 @@ class HomeScreen extends ConsumerWidget {
 
 class _PlaySomethingCard extends StatelessWidget {
   const _PlaySomethingCard({
-    required this.tasteSummary,
+    required this.interests,
     required this.onPlaySomething,
-    required this.onPlayElectro,
+    required this.onSelectInterest,
   });
 
-  final String tasteSummary;
+  final List<String> interests;
   final VoidCallback onPlaySomething;
-  final VoidCallback onPlayElectro;
+  final ValueChanged<String> onSelectInterest;
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     return GlassContainer(
-      borderRadius: MuseSpacing.borderRadiusXl,
-      blurSigma: 18,
-      fillAlpha: 0.56,
-      tintColor: Color.lerp(const Color(0xFF151620), MuseColors.primary, 0.08),
-      borderColor: MuseColors.primary.withValues(alpha: 0.28),
-      glowColor: MuseColors.primary,
-      glowBlur: 22,
-      padding: const EdgeInsets.all(MuseSpacing.lg),
+      borderRadius: MuseSpacing.borderRadiusLg,
+      blurSigma: 16,
+      fillAlpha: 0.48,
+      tintColor: Color.lerp(const Color(0xFF151620), MuseColors.primary, 0.06),
+      borderColor: MuseColors.primary.withValues(alpha: 0.24),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MuseSpacing.md,
+        vertical: MuseSpacing.sm + 2,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: const BoxDecoration(
-                  gradient: MuseColors.primaryGradient,
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.auto_awesome_rounded,
-                  color: MuseColors.background,
-                  size: 20,
+              const Icon(
+                Icons.auto_awesome_rounded,
+                color: MuseColors.primaryLight,
+                size: 18,
+              ),
+              const SizedBox(width: MuseSpacing.sm),
+              Expanded(
+                child: Text(
+                  'Quick Start · Your Interests',
+                  style: textTheme.labelLarge?.copyWith(
+                    color: MuseColors.textPrimary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
-              const SizedBox(width: MuseSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Start Listening Now',
-                      style: textTheme.titleMedium?.copyWith(
+              const SizedBox(width: MuseSpacing.sm),
+              FilledButton.tonalIcon(
+                onPressed: onPlaySomething,
+                style: FilledButton.styleFrom(
+                  backgroundColor: MuseColors.primary.withValues(alpha: 0.18),
+                  foregroundColor: MuseColors.primaryLight,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: MuseSpacing.md,
+                    vertical: 6,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                ),
+                icon: const Icon(Icons.play_arrow_rounded, size: 17),
+                label: const Text('Play Something'),
+              ),
+            ],
+          ),
+          if (interests.isNotEmpty) ...[
+            const SizedBox(height: MuseSpacing.sm),
+            SizedBox(
+              height: 32,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: interests.length,
+                separatorBuilder: (_, _) =>
+                    const SizedBox(width: MuseSpacing.xs + 2),
+                itemBuilder: (_, i) {
+                  final interest = interests[i];
+                  return ActionChip(
+                    visualDensity: VisualDensity.compact,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    backgroundColor: MuseColors.surfaceVariant.withValues(
+                      alpha: 0.72,
+                    ),
+                    side: const BorderSide(color: MuseColors.borderSubtle),
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: MuseSpacing.borderRadiusRound,
+                    ),
+                    avatar: Icon(
+                      interest.toLowerCase() == 'electro'
+                          ? Icons.bolt_rounded
+                          : Icons.explore_outlined,
+                      size: 14,
+                      color: MuseColors.primaryLight,
+                    ),
+                    label: Text(
+                      interest,
+                      style: textTheme.labelSmall?.copyWith(
                         color: MuseColors.textPrimary,
                       ),
                     ),
-                    Text(
-                      tasteSummary,
-                      style: textTheme.bodySmall?.copyWith(
-                        color: MuseColors.textSecondary,
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ),
+                    onPressed: () => onSelectInterest(interest),
+                  );
+                },
               ),
-            ],
-          ),
-          const SizedBox(height: MuseSpacing.md),
-          Wrap(
-            spacing: MuseSpacing.sm,
-            runSpacing: MuseSpacing.sm,
-            children: [
-              ElevatedButton.icon(
-                onPressed: onPlaySomething,
-                icon: const Icon(Icons.shuffle_rounded, size: 18),
-                label: const Text('Play Something'),
-              ),
-              OutlinedButton.icon(
-                onPressed: onPlayElectro,
-                icon: const Icon(Icons.bolt_rounded, size: 18),
-                label: const Text('Electro Mix'),
-              ),
-            ],
-          ),
+            ),
+          ],
         ],
       ),
     );
@@ -1022,6 +1181,7 @@ class _SquareGridCard extends StatefulWidget {
     this.imageUrl,
     this.fallbackIcon = Icons.music_note_rounded,
     this.badgeLabel,
+    this.onSave,
   });
 
   final String title;
@@ -1031,6 +1191,7 @@ class _SquareGridCard extends StatefulWidget {
   final String? imageUrl;
   final IconData fallbackIcon;
   final String? badgeLabel;
+  final VoidCallback? onSave;
 
   @override
   State<_SquareGridCard> createState() => _SquareGridCardState();
@@ -1098,6 +1259,30 @@ class _SquareGridCardState extends State<_SquareGridCard> {
                                   fontWeight: FontWeight.w700,
                                   fontSize: 9.5,
                                   letterSpacing: 0.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (widget.onSave != null)
+                          Positioned(
+                            top: 6,
+                            right: 6,
+                            child: InkWell(
+                              onTap: widget.onSave,
+                              borderRadius: MuseSpacing.borderRadiusRound,
+                              child: Container(
+                                width: 28,
+                                height: 28,
+                                decoration: BoxDecoration(
+                                  color: MuseColors.background.withValues(
+                                    alpha: 0.82,
+                                  ),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.playlist_add_rounded,
+                                  color: MuseColors.textPrimary,
+                                  size: 16,
                                 ),
                               ),
                             ),

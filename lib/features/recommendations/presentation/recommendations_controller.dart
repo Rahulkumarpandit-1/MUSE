@@ -1,6 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_config.dart';
+import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
+import '../../../data/providers/itunes_provider.dart';
+import '../../../data/providers/youtube_provider.dart';
+import '../../../shared/state/app_providers.dart';
 import '../../home/presentation/home_controller.dart';
 import '../../home/presentation/home_providers.dart';
 import '../../library/domain/library_models.dart';
@@ -16,18 +21,75 @@ final localRecommendationEngineProvider = Provider<LocalRecommendationEngine>((
   return const LocalRecommendationEngine();
 });
 
+/// Fetches additional tracks for the listener's heavy-rotation singer when live
+/// Home mode is active so their auto-created playlist keeps expanding.
+final topArtistDiscoveryProvider = FutureProvider.family<List<Track>, String>((
+  ref,
+  artistName,
+) async {
+  final clean = artistName.trim();
+  if (clean.isEmpty || !ref.read(homeAutoLoadProvider)) {
+    return const <Track>[];
+  }
+  final http = ref.read(museHttpClientProvider);
+  final config = ref.read(museConfigProvider).value ?? const MuseConfig();
+  if (config.hasYoutubeKey) {
+    try {
+      final yt = YouTubeProvider(
+        httpClient: http,
+        apiKey: config.youtubeApiKey,
+      );
+      final out = await yt.search(
+        SearchQuery(
+          text: '$clean official audio songs',
+          entityType: SearchEntityType.tracks,
+          limitPerProvider: 8,
+        ),
+        skipDurationsLookup: true,
+      );
+      if (out.tracks.isNotEmpty) return out.tracks;
+    } catch (_) {}
+  }
+  try {
+    final itunes = ITunesProvider(httpClient: http);
+    final out = await itunes.search(
+      SearchQuery(
+        text: clean,
+        entityType: SearchEntityType.tracks,
+        limitPerProvider: 8,
+      ),
+    );
+    return out.tracks;
+  } catch (_) {
+    return const <Track>[];
+  }
+});
+
 /// Reactive personalized recommendations computed locally from SQLite library
-/// signals, search history, and active Home catalog tracks.
+/// signals, search history, active Home tracks, Electro feed, & singer extras.
 final recommendationsProvider = Provider<RecommendationResult>((ref) {
   final engine = ref.watch(localRecommendationEngineProvider);
   final library =
       ref.watch(libraryControllerProvider).value ?? const LibrarySnapshot();
   final homeDiscovery = ref.watch(homeDiscoveryProvider);
+  final globalCharts = ref.watch(globalTopSongsProvider).value;
+  final electroFeed = ref.watch(electroFeedProvider).value ?? const <Track>[];
   final filter = ref.watch(homeFilterProvider);
   final searchHistory = ref.watch(searchProvider.select((s) => s.history));
 
-  // Merge live singer charts with liked & history tracks as candidate pool so
-  // favorites stay eligible for rediscovery alongside fresh releases.
+  // Derive top singer cheaply to request fresh songs for their auto playlist.
+  final preliminaryProfile = engine.buildProfile(
+    library: library,
+    searchHistory: searchHistory,
+  );
+  final topSinger = preliminaryProfile.topArtists.isNotEmpty
+      ? preliminaryProfile.topArtists.first
+      : '';
+  final extraSingerTracks = topSinger.isNotEmpty
+      ? (ref.watch(topArtistDiscoveryProvider(topSinger)).value ??
+            const <Track>[])
+      : const <Track>[];
+
   final candidatesByKey = <String, Track>{};
   void addTracks(Iterable<Track> tracks) {
     for (final track in tracks) {
@@ -39,6 +101,12 @@ final recommendationsProvider = Provider<RecommendationResult>((ref) {
   }
 
   addTracks(homeDiscovery.liveTracks);
+  addTracks(electroFeed);
+  if (globalCharts != null) {
+    addTracks(globalCharts.topSongs);
+    addTracks(globalCharts.electroSongs);
+  }
+  addTracks(extraSingerTracks);
   addTracks(library.likedTracks.map((e) => e.track));
   addTracks(library.history.map((e) => e.track));
 

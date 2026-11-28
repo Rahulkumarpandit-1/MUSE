@@ -175,9 +175,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Active Music Sources'), findsOneWidget);
 
-    // Navigate to Library via sidebar.
+    // Navigate to Library via sidebar and verify glass dashboard grid cards.
     await tester.tap(find.text('Library'));
     await tester.pumpAndSettle();
     expect(find.text('Your Library'), findsOneWidget);
+    expect(find.text('Liked Songs'), findsAtLeastNWidgets(1));
+    expect(find.text('Offline Downloads'), findsOneWidget);
+    expect(find.text('Saved Radio Stations'), findsOneWidget);
   });
 }
