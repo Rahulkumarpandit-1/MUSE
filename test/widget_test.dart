@@ -70,10 +70,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Browse by Category'), findsOneWidget);
 
-      // Switch to Radio.
+      // Switch to Radio tab (Singer Stations & Mixes).
       await tester.tap(find.text('Radio').last);
       await tester.pumpAndSettle();
-      expect(find.text('Discover Radio'), findsOneWidget);
+      expect(find.text('Singer Stations & Mixes'), findsOneWidget);
 
       // Switch to Library.
       await tester.tap(find.text('Library').last);

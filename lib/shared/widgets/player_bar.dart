@@ -12,6 +12,7 @@ import 'glass_container.dart';
 import 'lyrics_sheet.dart';
 import 'muse_artwork.dart';
 import 'source_badge.dart';
+import 'track_actions_sheet.dart';
 
 /// Persistent frosted-glass playback bar driven by [playerProvider].
 ///
@@ -32,6 +33,7 @@ class MusePlayerBar extends ConsumerWidget {
         return const SizedBox.shrink();
       }
       return _MobileMiniPlayer(
+        ref: ref,
         state: state,
         notifier: notifier,
         onOpenNowPlaying: () => context.push(RoutePaths.nowPlaying),
@@ -39,6 +41,7 @@ class MusePlayerBar extends ConsumerWidget {
     }
 
     return _DesktopPlayerBar(
+      ref: ref,
       state: state,
       notifier: notifier,
       onOpenNowPlaying: () => context.push(RoutePaths.nowPlaying),
@@ -50,11 +53,13 @@ class MusePlayerBar extends ConsumerWidget {
 
 class _MobileMiniPlayer extends StatelessWidget {
   const _MobileMiniPlayer({
+    required this.ref,
     required this.state,
     required this.notifier,
     required this.onOpenNowPlaying,
   });
 
+  final WidgetRef ref;
   final PlayerState state;
   final PlayerNotifier notifier;
   final VoidCallback onOpenNowPlaying;
@@ -122,6 +127,20 @@ class _MobileMiniPlayer extends StatelessWidget {
                       ),
                     ),
                     IconButton(
+                      onPressed: () => showTrackActionsSheet(
+                        context,
+                        ref,
+                        track: item.toTrack(),
+                      ),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(
+                        Icons.more_vert_rounded,
+                        size: 20,
+                        color: MuseColors.textSecondary,
+                      ),
+                      tooltip: 'More options',
+                    ),
+                    IconButton(
                       onPressed: () => notifier.toggleLike(item.id),
                       icon: Icon(
                         isLiked
@@ -186,11 +205,13 @@ class _MobileMiniPlayer extends StatelessWidget {
 
 class _DesktopPlayerBar extends StatelessWidget {
   const _DesktopPlayerBar({
+    required this.ref,
     required this.state,
     required this.notifier,
     required this.onOpenNowPlaying,
   });
 
+  final WidgetRef ref;
   final PlayerState state;
   final PlayerNotifier notifier;
   final VoidCallback onOpenNowPlaying;
@@ -540,17 +561,17 @@ class _DesktopPlayerBar extends StatelessWidget {
                         ),
                       ),
                     ],
-                    IconButton(
-                      onPressed: notifier.toggleInfiniteQueue,
-                      visualDensity: VisualDensity.compact,
-                      color: state.infiniteQueueEnabled
-                          ? MuseColors.primaryLight
-                          : MuseColors.textTertiary,
-                      icon: const Icon(Icons.all_inclusive_rounded, size: 18),
-                      tooltip: state.infiniteQueueEnabled
-                          ? 'Infinite Queue On'
-                          : 'Infinite Queue Off',
-                    ),
+                    if (item != null)
+                      IconButton(
+                        onPressed: () => showTrackActionsSheet(
+                          context,
+                          ref,
+                          track: item.toTrack(),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        icon: const Icon(Icons.more_vert_rounded, size: 18),
+                        tooltip: 'More options',
+                      ),
                     IconButton(
                       onPressed: item == null
                           ? null

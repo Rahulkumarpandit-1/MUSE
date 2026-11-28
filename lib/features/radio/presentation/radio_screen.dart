@@ -10,6 +10,7 @@ import '../../../shared/widgets/lyrics_sheet.dart';
 import '../../../shared/widgets/muse_artwork.dart';
 import '../../../shared/widgets/section_header.dart';
 import '../../../shared/widgets/source_badge.dart';
+import '../../../shared/widgets/track_actions_sheet.dart';
 import '../../../shared/widgets/track_list_tile.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_controller.dart';
@@ -109,13 +110,20 @@ class _RadioScreenState extends ConsumerState<RadioScreen> {
                 surfaceTintColor: Colors.transparent,
                 toolbarHeight: MuseSpacing.appBarHeight,
                 titleSpacing: horizontalPadding,
-                title: Text('Radio', style: textTheme.headlineMedium),
+                title: Text('Singer Stations', style: textTheme.headlineMedium),
                 actions: [
                   IconButton(
                     icon: const Icon(Icons.refresh_rounded),
                     tooltip: 'Refresh stations',
                     onPressed: () {
-                      if (state.activeFacet.isNotEmpty) {
+                      if (state.mode == RadioMode.artist) {
+                        notifier.startArtistRadio(
+                          state.activeFacet.isNotEmpty
+                              ? state.activeFacet
+                              : RadioDiscoveryPresets.sampleArtists.first,
+                          autoPlay: false,
+                        );
+                      } else if (state.activeFacet.isNotEmpty) {
                         notifier.loadFacetMix(
                           mode: state.mode,
                           facet: state.activeFacet,
@@ -296,6 +304,7 @@ class _RadioScreenState extends ConsumerState<RadioScreen> {
                       )
                     else ...[
                       _RadioMixContent(
+                        ref: ref,
                         mix: state.mix!,
                         activeTrackId: playerState.currentItem?.id ?? '',
                         isPlaying: playerState.isPlaying,
@@ -371,7 +380,7 @@ class _FeaturedRadioBanner extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  'Discover Radio',
+                  'Singer Stations & Mixes',
                   style: textTheme.headlineMedium?.copyWith(
                     color: Colors.white,
                   ),
@@ -404,6 +413,7 @@ class _FeaturedRadioBanner extends StatelessWidget {
 
 class _RadioMixContent extends StatelessWidget {
   const _RadioMixContent({
+    required this.ref,
     required this.mix,
     required this.activeTrackId,
     required this.isPlaying,
@@ -415,6 +425,7 @@ class _RadioMixContent extends StatelessWidget {
     required this.onToggleSaveStation,
   });
 
+  final WidgetRef ref;
   final GeneratedRadioMix mix;
   final String activeTrackId;
   final bool isPlaying;
@@ -504,6 +515,12 @@ class _RadioMixContent extends StatelessWidget {
                       duration: item.duration,
                       localFilePath: item.localFilePath,
                     ),
+                    onMoreActions: () => showTrackActionsSheet(
+                      context,
+                      ref,
+                      track: item.toTrack(),
+                      queueContext: [for (final t in mixTracks) t.toTrack()],
+                    ),
                   );
                 },
               ),
@@ -512,59 +529,61 @@ class _RadioMixContent extends StatelessWidget {
           const SizedBox(height: MuseSpacing.xl),
         ],
 
-        MuseSectionHeader(
-          title: mix.mode == RadioMode.stations
-              ? mix.title
-              : 'Matching Stations',
-          subtitle: mix.stations.isEmpty
-              ? 'No matching live stations returned'
-              : '${mix.stations.length} station(s)'
-                    '${mix.offlineStationCount > 0 ? ' · ${mix.offlineStationCount} offline' : ''}',
-        ),
-        const SizedBox(height: MuseSpacing.md),
+        if (mix.mode != RadioMode.artist || mixTracks.isEmpty) ...[
+          MuseSectionHeader(
+            title: mix.mode == RadioMode.stations
+                ? mix.title
+                : 'Matching Stations',
+            subtitle: mix.stations.isEmpty
+                ? 'No matching live stations returned'
+                : '${mix.stations.length} station(s)'
+                      '${mix.offlineStationCount > 0 ? ' · ${mix.offlineStationCount} offline' : ''}',
+          ),
+          const SizedBox(height: MuseSpacing.md),
 
-        if (mix.stations.isEmpty && mixTracks.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(MuseSpacing.xl),
-            decoration: BoxDecoration(
-              color: MuseColors.surfaceVariant,
-              borderRadius: MuseSpacing.borderRadiusLg,
-              border: Border.all(color: MuseColors.borderSubtle),
-            ),
-            child: Column(
-              children: [
-                const Icon(
-                  Icons.radio_outlined,
-                  size: 44,
-                  color: MuseColors.textTertiary,
-                ),
-                const SizedBox(height: MuseSpacing.sm),
-                Text(
-                  'No playable streams matched "${mix.title}".',
-                  style: textTheme.titleSmall,
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: MuseSpacing.xs),
-                Text(
-                  'Try another country, language, genre tag, or configure Jamendo in Settings for more direct audio.',
-                  style: textTheme.bodySmall,
-                  textAlign: TextAlign.center,
-                ),
-              ],
-            ),
-          )
-        else
-          for (final station in mix.stations) ...[
-            _RadioStationCard(
-              station: station,
-              isActive: activeTrackId == station.id,
-              isPlaying: isPlaying,
-              isSaved: isStationSaved(station.id),
-              onTap: () => onStationTap(station),
-              onToggleSave: () => onToggleSaveStation(station),
-            ),
-            const SizedBox(height: MuseSpacing.sm),
-          ],
+          if (mix.stations.isEmpty && mixTracks.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(MuseSpacing.xl),
+              decoration: BoxDecoration(
+                color: MuseColors.surfaceVariant,
+                borderRadius: MuseSpacing.borderRadiusLg,
+                border: Border.all(color: MuseColors.borderSubtle),
+              ),
+              child: Column(
+                children: [
+                  const Icon(
+                    Icons.radio_outlined,
+                    size: 44,
+                    color: MuseColors.textTertiary,
+                  ),
+                  const SizedBox(height: MuseSpacing.sm),
+                  Text(
+                    'No playable streams matched "${mix.title}".',
+                    style: textTheme.titleSmall,
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: MuseSpacing.xs),
+                  Text(
+                    'Try searching another singer, language, or category.',
+                    style: textTheme.bodySmall,
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            )
+          else
+            for (final station in mix.stations) ...[
+              _RadioStationCard(
+                station: station,
+                isActive: activeTrackId == station.id,
+                isPlaying: isPlaying,
+                isSaved: isStationSaved(station.id),
+                onTap: () => onStationTap(station),
+                onToggleSave: () => onToggleSaveStation(station),
+              ),
+              const SizedBox(height: MuseSpacing.sm),
+            ],
+        ],
 
         if (mix.metadataTracks.isNotEmpty) ...[
           const SizedBox(height: MuseSpacing.xl),

@@ -217,7 +217,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        expect(find.text('Discover Radio'), findsOneWidget);
+        expect(find.text('Singer Stations & Mixes'), findsOneWidget);
+        expect(find.text('Midnight Drift'), findsOneWidget);
+
+        // Switch to Live Radio mode to test broken station guard.
+        await tester.tap(find.text('Live Radio'));
+        await tester.pumpAndSettle();
         expect(find.text('Global FM Live'), findsOneWidget);
         expect(find.text('Broken Station'), findsOneWidget);
 
@@ -234,8 +239,8 @@ void main() {
         await tester.pump(const Duration(seconds: 5));
         await tester.pumpAndSettle();
 
-        // Switch to Country Radio mode and select Japan.
-        await tester.tap(find.text('Country Radio'));
+        // Switch to Country mode and select Japan.
+        await tester.tap(find.text('Country'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Japan'));
         await tester.pumpAndSettle();
@@ -255,16 +260,16 @@ void main() {
         expect(container.read(playerProvider).currentItem?.id, 'rb_ok_1');
         expect(container.read(playerProvider).isPlaying, isTrue);
 
-        // Scroll back up to Radio Mode chips and switch to Artist Radio.
+        // Scroll back up to Mode chips and verify Singer Radio quick preset.
         await tester.scrollUntilVisible(
-          find.text('Artist Radio'),
+          find.text('Singer Radio'),
           -150,
           scrollable: find.byType(Scrollable).first,
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Artist Radio'));
+        await tester.tap(find.text('Singer Radio'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Clara Vance Quartet'));
+        await tester.tap(find.text('Arijit Singh'));
         await tester.pumpAndSettle();
         await tester.scrollUntilVisible(
           find.text('Midnight Drift'),

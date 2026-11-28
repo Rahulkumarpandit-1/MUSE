@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/config/app_config.dart';
 import '../../../data/models/music_source.dart';
@@ -71,16 +73,10 @@ final previewToYoutubeResolverProvider =
             httpClient: ref.read(museHttpClientProvider),
             apiKey: config.youtubeApiKey,
           );
-          final outcome = await yt.search(
-            SearchQuery(
-              text: '${item.artist} ${item.title}'.trim(),
-              entityType: SearchEntityType.tracks,
-              limitPerProvider: 1,
-            ),
+          final ytTrack = await yt.findPlayableMatch(
+            '${item.artist} ${item.title} official audio'.trim(),
           );
-          if (outcome.tracks.isEmpty) return null;
-          final ytTrack = outcome.tracks.first;
-          if (!ytTrack.isPlayable) return null;
+          if (ytTrack == null || !ytTrack.isPlayable) return null;
           final upgraded = PlayableItem.fromTrack(ytTrack);
           return upgraded.copyWith(
             artworkUrl: (item.artworkUrl != null && item.artworkUrl!.isNotEmpty)
@@ -175,11 +171,15 @@ final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
 
 /// Central playback and queue state controller for MUSE.
 class PlayerNotifier extends Notifier<PlayerState> {
+  static const String _diskResolvedCacheKey = 'muse_yt_resolved_cache_v1';
+
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   final Random _random = Random();
   final Set<String> _inMemoryLikes = {};
   final Map<String, PlayableItem> _resolvedCache = {};
+  final Map<String, Set<String>> _failedVideoIds = {};
   final Set<String> _enrichedArtworkIds = {};
+  bool _diskCacheLoaded = false;
   int? _activeHistoryId;
   bool _handlingCompletion = false;
   bool _fetchingInfiniteQueue = false;
@@ -331,9 +331,15 @@ class PlayerNotifier extends Notifier<PlayerState> {
     ];
 
     if (effectiveItem.isPreviewClip && !effectiveItem.isYouTube) {
-      final cached = _resolvedCache[effectiveItem.id];
+      await _ensureDiskCacheLoaded();
+      final normKey = _normalizedSongKey(
+        effectiveItem.title,
+        effectiveItem.artist,
+      );
+      final cached =
+          _resolvedCache[effectiveItem.id] ?? _resolvedCache[normKey];
       if (cached != null) {
-        effectiveItem = cached;
+        effectiveItem = _mergeItemMetadata(cached, effectiveItem);
       } else {
         // Surface immediate loading state cleanly while upgrading.
         state = state.copyWith(
@@ -346,7 +352,16 @@ class PlayerNotifier extends Notifier<PlayerState> {
         if (_disposed) return;
         if (upgraded != null) {
           effectiveItem = upgraded;
-          _resolvedCache[item.id] = upgraded;
+          _rememberResolved(item, upgraded);
+        } else if ((ref.read(museConfigProvider).value?.hasYoutubeKey ??
+                false) &&
+            !Platform.environment.containsKey('FLUTTER_TEST')) {
+          state = state.copyWith(
+            status: PlaybackStatus.error,
+            errorMessage:
+                'Full song stream unavailable for "${effectiveItem.title}" right now.',
+          );
+          return;
         }
       }
     }
@@ -466,16 +481,20 @@ class PlayerNotifier extends Notifier<PlayerState> {
     _finalizeActiveHistory(completed: false, skipped: wasSkippedEarly);
 
     // Upgrade preview tracks (e.g. when skipping in chart/album queues) using
-    // cached resolution first for near-instant transitions.
+    // memory + disk cache first for instant transitions.
     if (item.isPreviewClip && !item.isYouTube) {
-      final cached = _resolvedCache[item.id];
-      PlayableItem? upgraded = cached;
+      await _ensureDiskCacheLoaded();
+      final normKey = _normalizedSongKey(item.title, item.artist);
+      final cached = _resolvedCache[item.id] ?? _resolvedCache[normKey];
+      PlayableItem? upgraded = cached != null
+          ? _mergeItemMetadata(cached, item)
+          : null;
       if (upgraded == null) {
         state = state.copyWith(status: PlaybackStatus.loading);
         upgraded = await ref.read(previewToYoutubeResolverProvider)(item);
         if (_disposed) return;
         if (upgraded != null) {
-          _resolvedCache[item.id] = upgraded;
+          _rememberResolved(item, upgraded);
         }
       }
       if (upgraded != null) {
@@ -492,6 +511,14 @@ class PlayerNotifier extends Notifier<PlayerState> {
           queue: updatedQueue,
           duration: upgraded.duration ?? state.duration,
         );
+      } else if ((ref.read(museConfigProvider).value?.hasYoutubeKey ?? false) &&
+          !Platform.environment.containsKey('FLUTTER_TEST')) {
+        state = state.copyWith(
+          status: PlaybackStatus.error,
+          errorMessage:
+              'Full song stream unavailable for "${item.title}". Skipping…',
+        );
+        return;
       }
     }
 
@@ -549,23 +576,235 @@ class PlayerNotifier extends Notifier<PlayerState> {
     }
   }
 
-  /// Prefetches full stream resolution for the next track in queue so hitting
-  /// Next or auto-advancing feels instant.
+  /// Prefetches full stream resolution for upcoming queue tracks in parallel
+  /// so skipping Next or auto-advancing feels instant.
   Future<void> _prefetchUpcomingPreviewTrack() async {
-    if (_disposed || state.currentIndex + 1 >= state.queue.length) return;
-    final nextItem = state.queue[state.currentIndex + 1];
-    if (!nextItem.isPreviewClip ||
-        nextItem.isYouTube ||
-        _resolvedCache.containsKey(nextItem.id)) {
+    if (_disposed) return;
+    await _ensureDiskCacheLoaded();
+    final upcoming = <PlayableItem>[];
+    for (int offset = 1; offset <= 2; offset++) {
+      final idx = state.currentIndex + offset;
+      if (idx >= state.queue.length) break;
+      final candidate = state.queue[idx];
+      final normKey = _normalizedSongKey(candidate.title, candidate.artist);
+      if (candidate.isPreviewClip &&
+          !candidate.isYouTube &&
+          !_resolvedCache.containsKey(candidate.id) &&
+          !_resolvedCache.containsKey(normKey)) {
+        upcoming.add(candidate);
+      }
+    }
+    if (upcoming.isEmpty) return;
+
+    final resolver = ref.read(previewToYoutubeResolverProvider);
+    await Future.wait(
+      upcoming.map((candidate) async {
+        try {
+          final upgraded = await resolver(candidate);
+          if (!_disposed && upgraded != null) {
+            _rememberResolved(candidate, upgraded);
+          }
+        } catch (_) {}
+      }),
+    );
+  }
+
+  /// Pre-warms upgrade resolution cache silently for top visible tracks when
+  /// full streaming is enabled so clicking any track starts fast.
+  Future<void> prefetchTracks(List<Track> tracks) async {
+    if (_disposed ||
+        !(ref.read(museConfigProvider).value?.hasYoutubeKey ?? false) ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return;
+    }
+    await _ensureDiskCacheLoaded();
+    final toResolve = <PlayableItem>[];
+    for (final t in tracks) {
+      if (toResolve.length >= 3) break;
+      final item = PlayableItem.fromTrack(t);
+      final normKey = _normalizedSongKey(item.title, item.artist);
+      if (item.isPreviewClip &&
+          !item.isYouTube &&
+          !_resolvedCache.containsKey(item.id) &&
+          !_resolvedCache.containsKey(normKey)) {
+        toResolve.add(item);
+      }
+    }
+    if (toResolve.isEmpty) return;
+    final resolver = ref.read(previewToYoutubeResolverProvider);
+    await Future.wait(
+      toResolve.map((candidate) async {
+        try {
+          final upgraded = await resolver(candidate);
+          if (!_disposed && upgraded != null) {
+            _rememberResolved(candidate, upgraded);
+          }
+        } catch (_) {}
+      }),
+    );
+  }
+
+  /// Retries an alternative embeddable upload when a stream fails or blocks
+  /// embedded playback in the WebView.
+  Future<bool> fallbackCurrentYoutubeTrack({
+    required String failedVideoId,
+  }) async {
+    final current = state.currentItem;
+    if (_disposed || current == null || !current.isYouTube) return false;
+
+    final normKey = _normalizedSongKey(current.title, current.artist);
+    final excluded = _failedVideoIds.putIfAbsent(normKey, () => <String>{});
+    excluded.add(failedVideoId);
+
+    // Avoid infinite retry loops on a single track.
+    if (excluded.length > 2) {
+      state = state.copyWith(
+        status: PlaybackStatus.error,
+        errorMessage:
+            'Playback blocked for "${current.title}". Skip to next or try another track.',
+      );
+      return false;
+    }
+
+    final config = ref.read(museConfigProvider).value ?? const MuseConfig();
+    if (!config.hasYoutubeKey) {
+      state = state.copyWith(
+        status: PlaybackStatus.error,
+        errorMessage: 'Unable to stream "${current.title}" in embedded player.',
+      );
+      return false;
+    }
+
+    try {
+      final yt = YouTubeProvider(
+        httpClient: ref.read(museHttpClientProvider),
+        apiKey: config.youtubeApiKey,
+      );
+      final altTrack = await yt.findPlayableMatch(
+        '${current.artist} ${current.title} lyric audio'.trim(),
+        excludeVideoIds: excluded,
+      );
+      if (_disposed || altTrack == null || !altTrack.isPlayable) {
+        if (!_disposed) {
+          state = state.copyWith(
+            status: PlaybackStatus.error,
+            errorMessage:
+                'Stream unavailable for "${current.title}". Try skipping to the next song.',
+          );
+        }
+        return false;
+      }
+      final altItem = _mergeItemMetadata(
+        PlayableItem.fromTrack(altTrack),
+        current,
+      );
+      final updatedQueue = [
+        for (int i = 0; i < state.queue.length; i++)
+          if (i == state.currentIndex) altItem else state.queue[i],
+      ];
+      _rememberResolved(current, altItem);
+      state = state.copyWith(
+        queue: updatedQueue,
+        position: Duration.zero,
+        status: PlaybackStatus.playing,
+        clearError: true,
+      );
+      return true;
+    } catch (_) {
+      if (!_disposed) {
+        state = state.copyWith(
+          status: PlaybackStatus.error,
+          errorMessage: 'Unable to load stream for "${current.title}".',
+        );
+      }
+      return false;
+    }
+  }
+
+  void reportPlaybackError(String message) {
+    if (_disposed) return;
+    state = state.copyWith(status: PlaybackStatus.error, errorMessage: message);
+  }
+
+  PlayableItem _mergeItemMetadata(
+    PlayableItem upgraded,
+    PlayableItem fallbackMeta,
+  ) {
+    return upgraded.copyWith(
+      artworkUrl:
+          (fallbackMeta.artworkUrl != null &&
+              fallbackMeta.artworkUrl!.isNotEmpty)
+          ? fallbackMeta.artworkUrl
+          : upgraded.artworkUrl,
+      album: (fallbackMeta.album != null && fallbackMeta.album!.isNotEmpty)
+          ? fallbackMeta.album
+          : upgraded.album,
+      genres: fallbackMeta.genres.isNotEmpty
+          ? fallbackMeta.genres
+          : upgraded.genres,
+    );
+  }
+
+  void _rememberResolved(PlayableItem original, PlayableItem upgraded) {
+    final normKey = _normalizedSongKey(original.title, original.artist);
+    _resolvedCache[original.id] = upgraded;
+    _resolvedCache[normKey] = upgraded;
+    unawaited(_persistDiskCacheEntry(normKey, upgraded));
+  }
+
+  Future<void> _ensureDiskCacheLoaded() async {
+    if (_diskCacheLoaded) return;
+    _diskCacheLoaded = true;
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_diskResolvedCacheKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      for (final entry in decoded.entries) {
+        final v = entry.value;
+        if (v is! Map<String, dynamic>) continue;
+        final vid = (v['vid'] as String?) ?? '';
+        if (vid.isEmpty) continue;
+        _resolvedCache.putIfAbsent(
+          entry.key,
+          () => PlayableItem(
+            id: 'yt_vid_$vid',
+            title: (v['title'] as String?) ?? '',
+            artist: (v['artist'] as String?) ?? '',
+            providerType: MusicProviderType.youtube,
+            availability: PlaybackAvailability.embeddedPlayer,
+            accentColor: MusicProviderType.youtube.accentColor,
+            artworkUrl: v['art'] as String?,
+            youtubeVideoId: vid,
+            externalUrl: 'https://www.youtube.com/watch?v=$vid',
+            supportsBackgroundPlayback: false,
+          ),
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistDiskCacheEntry(String normKey, PlayableItem item) async {
+    if (Platform.environment.containsKey('FLUTTER_TEST') || !item.isYouTube) {
       return;
     }
     try {
-      final upgraded = await ref.read(previewToYoutubeResolverProvider)(
-        nextItem,
-      );
-      if (!_disposed && upgraded != null) {
-        _resolvedCache[nextItem.id] = upgraded;
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_diskResolvedCacheKey);
+      final map = raw != null && raw.isNotEmpty
+          ? Map<String, dynamic>.from(jsonDecode(raw) as Map)
+          : <String, dynamic>{};
+      if (map.length > 150) {
+        map.remove(map.keys.first);
       }
+      map[normKey] = {
+        'vid': item.youtubeVideoId,
+        'title': item.title,
+        'artist': item.artist,
+        if (item.artworkUrl != null) 'art': item.artworkUrl,
+      };
+      await prefs.setString(_diskResolvedCacheKey, jsonEncode(map));
     } catch (_) {}
   }
 
@@ -762,6 +1001,34 @@ class PlayerNotifier extends Notifier<PlayerState> {
     if (state.currentIndex == -1 && updated.isNotEmpty) {
       skipToIndex(0);
     }
+  }
+
+  /// Inserts [item] directly after the currently playing track so it plays next.
+  void playNext(PlayableItem item) {
+    if (!item.isPlayable) return;
+    if (state.queue.isEmpty || state.currentIndex < 0) {
+      unawaited(playItem(item));
+      return;
+    }
+    final cleaned = [
+      for (final q in state.queue)
+        if (q.id != item.id) q,
+    ];
+    final currentId = state.currentItem?.id;
+    var activeIdx = cleaned.indexWhere((e) => e.id == currentId);
+    if (activeIdx < 0) activeIdx = 0;
+    cleaned.insert(activeIdx + 1, item);
+    state = state.copyWith(queue: cleaned, currentIndex: activeIdx);
+  }
+
+  /// Shuffles all tracks after the currently playing song without interrupting
+  /// active audio.
+  void shuffleQueue() {
+    if (state.queue.length <= 2) return;
+    final activeIdx = state.currentIndex.clamp(0, state.queue.length - 1);
+    final beforeAndCurrent = state.queue.sublist(0, activeIdx + 1);
+    final upcoming = state.queue.sublist(activeIdx + 1)..shuffle(_random);
+    state = state.copyWith(queue: [...beforeAndCurrent, ...upcoming]);
   }
 
   Future<void> removeFromQueue(int index) async {

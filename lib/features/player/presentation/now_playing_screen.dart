@@ -17,6 +17,7 @@ import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/glass_container.dart';
 import '../../../shared/widgets/muse_artwork.dart';
 import '../../../shared/widgets/source_badge.dart';
+import '../../../shared/widgets/track_actions_sheet.dart';
 import '../../artists/presentation/artist_detail_sheet.dart';
 import '../../downloads/presentation/download_controller.dart';
 import '../../downloads/presentation/downloads_screen.dart';
@@ -197,6 +198,21 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                               tooltip: 'Queue',
                             ),
                           ),
+                          const SizedBox(width: MuseSpacing.xs),
+                          GlassContainer(
+                            borderRadius: MuseSpacing.borderRadiusRound,
+                            blurSigma: 14,
+                            fillAlpha: 0.45,
+                            child: IconButton(
+                              onPressed: () => showTrackActionsSheet(
+                                context,
+                                ref,
+                                track: item.toTrack(),
+                              ),
+                              icon: const Icon(Icons.more_vert_rounded),
+                              tooltip: 'More options',
+                            ),
+                          ),
                         ],
                       ),
 
@@ -335,12 +351,6 @@ class _ControlDeck extends ConsumerWidget {
     final repeatMode = ref.watch(playerProvider.select((s) => s.repeatMode));
     final hasQueue = ref.watch(playerProvider.select((s) => s.hasQueue));
     final hasNext = ref.watch(playerProvider.select((s) => s.hasNext));
-    final infiniteQueueEnabled = ref.watch(
-      playerProvider.select((s) => s.infiniteQueueEnabled),
-    );
-    final isLoadingInfiniteQueue = ref.watch(
-      playerProvider.select((s) => s.isLoadingInfiniteQueue),
-    );
     final volume = ref.watch(playerProvider.select((s) => s.volume));
     final errorMessage = ref.watch(
       playerProvider.select((s) => s.errorMessage),
@@ -485,12 +495,22 @@ class _ControlDeck extends ConsumerWidget {
                   ),
                   tooltip: 'Add to playlist',
                 ),
+              IconButton(
+                onPressed: () =>
+                    showTrackActionsSheet(context, ref, track: item.toTrack()),
+                icon: const Icon(
+                  Icons.more_vert_rounded,
+                  color: MuseColors.textSecondary,
+                  size: 24,
+                ),
+                tooltip: 'More options',
+              ),
             ],
           ),
 
           const SizedBox(height: MuseSpacing.xs),
 
-          // Infinite Queue & Optional Badges (never displays "Song")
+          // Clean metadata badges (never shows Preview, Song, or Infinite Queue)
           Align(
             alignment: Alignment.centerLeft,
             child: Wrap(
@@ -510,13 +530,9 @@ class _ControlDeck extends ConsumerWidget {
                     accentColor: MuseColors.secondary,
                     compact: true,
                   ),
-                if (!item.isLiveStream)
-                  _InfiniteQueueChip(
-                    enabled: infiniteQueueEnabled,
-                    isLoading: isLoadingInfiniteQueue,
-                    onTap: notifier.toggleInfiniteQueue,
-                  ),
-                if (item.licenseName != null && item.licenseName != 'Offline')
+                if (item.licenseName != null &&
+                    item.licenseName != 'Offline' &&
+                    !item.licenseName!.toLowerCase().contains('preview'))
                   SourceBadge(
                     label: item.licenseName!,
                     accentColor: MuseColors.secondary,
@@ -651,10 +667,7 @@ class _ControlDeck extends ConsumerWidget {
                 ),
               ),
               IconButton(
-                onPressed:
-                    (hasNext || (infiniteQueueEnabled && !item.isLiveStream))
-                    ? notifier.skipToNext
-                    : null,
+                onPressed: hasNext ? notifier.skipToNext : null,
                 icon: const Icon(Icons.skip_next_rounded, size: 34),
                 color: MuseColors.textPrimary,
                 tooltip: 'Next',
@@ -762,78 +775,6 @@ class _SeekBarSection extends ConsumerWidget {
   }
 }
 
-class _InfiniteQueueChip extends StatelessWidget {
-  const _InfiniteQueueChip({
-    required this.enabled,
-    required this.isLoading,
-    required this.onTap,
-  });
-
-  final bool enabled;
-  final bool isLoading;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(
-          horizontal: MuseSpacing.sm + 2,
-          vertical: 3,
-        ),
-        decoration: BoxDecoration(
-          color: enabled
-              ? MuseColors.primary.withValues(alpha: 0.18)
-              : Colors.white.withValues(alpha: 0.06),
-          borderRadius: MuseSpacing.borderRadiusRound,
-          border: Border.all(
-            color: enabled
-                ? MuseColors.primary.withValues(alpha: 0.6)
-                : Colors.white.withValues(alpha: 0.14),
-            width: 0.9,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (isLoading)
-              const SizedBox(
-                width: 10,
-                height: 10,
-                child: CircularProgressIndicator(
-                  strokeWidth: 1.5,
-                  color: MuseColors.primaryLight,
-                ),
-              )
-            else
-              Icon(
-                Icons.all_inclusive_rounded,
-                size: 13,
-                color: enabled
-                    ? MuseColors.primaryLight
-                    : MuseColors.textSecondary,
-              ),
-            const SizedBox(width: 5),
-            Text(
-              enabled ? 'Infinite Queue On' : 'Infinite Queue Off',
-              style: textTheme.labelSmall?.copyWith(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w600,
-                color: enabled
-                    ? MuseColors.primaryLight
-                    : MuseColors.textSecondary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 // ── Hero Artwork & Reused Compliant Song Stage ────────────────────────────
 
 class _MediaDisplayPanel extends StatelessWidget {
@@ -848,35 +789,36 @@ class _MediaDisplayPanel extends StatelessWidget {
       return _YoutubeSongStage(item: item, isPlaying: isPlaying);
     }
 
-    return Center(
-      child: GlassContainer(
-        borderRadius: MuseSpacing.borderRadiusXl,
-        blurSigma: 14,
-        fillAlpha: 0.32,
-        glowColor: item.accentColor,
-        glowBlur: 32,
-        padding: const EdgeInsets.all(MuseSpacing.md),
-        child: AspectRatio(
-          aspectRatio: 1,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 320, maxHeight: 320),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = (constraints.biggest.shortestSide - 12).clamp(
+          220.0,
+          360.0,
+        );
+        return Center(
+          child: GlassContainer(
+            borderRadius: MuseSpacing.borderRadiusXl,
+            blurSigma: 14,
+            fillAlpha: 0.32,
+            glowColor: item.accentColor,
+            glowBlur: 32,
+            padding: const EdgeInsets.all(MuseSpacing.sm + 2),
             child: MuseArtwork(
-              size: 320,
+              size: size,
               accentColor: item.accentColor,
               imageUrl: item.artworkUrl,
               fallbackIcon: item.fallbackIcon,
               borderRadius: MuseSpacing.borderRadiusLg,
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
 
 /// Reuses a single warmed YouTube player controller across track changes via
-/// `loadVideoById`, eliminating WebView reload lag and stale thumbnail flashes.
-/// Displays crisp square song cover artwork cleanly until active playback starts.
+/// `loadVideoById`, recovering automatically from embed blocks or stalled streams.
 class _YoutubeSongStage extends ConsumerStatefulWidget {
   const _YoutubeSongStage({required this.item, required this.isPlaying});
 
@@ -891,9 +833,12 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
   yt_iframe.YoutubePlayerController? _ytController;
   StreamSubscription<yt_iframe.YoutubePlayerValue>? _stateSub;
   StreamSubscription<yt_iframe.YoutubeVideoState>? _videoStateSub;
+  Timer? _retryTimer;
+  Timer? _watchdogTimer;
   int _lastSeekRevision = 0;
   bool _streamStarted = false;
   bool _fetchedDuration = false;
+  bool _handledError = false;
 
   bool get _supportsInlineIframe =>
       kIsWeb || Platform.isAndroid || Platform.isIOS || Platform.isMacOS;
@@ -913,10 +858,11 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
 
     if (oldVid != newVid && newVid != null && newVid.isNotEmpty) {
       _fetchedDuration = false;
+      _handledError = false;
       setState(() => _streamStarted = false);
+      _armWatchdogs(newVid);
       final controller = _ytController;
       if (controller != null) {
-        // Reuse the warm WebView controller instead of tearing down & cold-booting.
         unawaited(controller.loadVideoById(videoId: newVid));
       } else {
         _initController();
@@ -934,6 +880,35 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
     }
   }
 
+  void _armWatchdogs(String videoId) {
+    _retryTimer?.cancel();
+    _watchdogTimer?.cancel();
+    _retryTimer = Timer(const Duration(seconds: 3), () {
+      if (!mounted || _streamStarted || _handledError) return;
+      final c = _ytController;
+      if (c != null && widget.isPlaying) {
+        unawaited(c.playVideo());
+      }
+    });
+    _watchdogTimer = Timer(const Duration(seconds: 8), () {
+      if (!mounted || _streamStarted || _handledError) return;
+      _handleStreamFailure(videoId);
+    });
+  }
+
+  void _handleStreamFailure(String videoId) {
+    if (_handledError || !mounted) return;
+    _handledError = true;
+    _retryTimer?.cancel();
+    _watchdogTimer?.cancel();
+    setState(() => _streamStarted = false);
+    unawaited(
+      ref
+          .read(playerProvider.notifier)
+          .fallbackCurrentYoutubeTrack(failedVideoId: videoId),
+    );
+  }
+
   void _initController() {
     final videoId = widget.item.youtubeVideoId;
     if (!_supportsInlineIframe ||
@@ -943,6 +918,7 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
       return;
     }
 
+    _armWatchdogs(videoId);
     final controller = yt_iframe.YoutubePlayerController.fromVideoId(
       videoId: videoId,
       autoPlay: true,
@@ -953,6 +929,7 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
         showVideoAnnotations: false,
         playsInline: true,
         strictRelatedVideos: true,
+        privacyEnhancedMode: false,
         pointerEvents: yt_iframe.PointerEvents.none,
         videoStateUpdateInterval: 500,
       ),
@@ -963,12 +940,21 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
       if (!mounted) return;
       final notifier = ref.read(playerProvider.notifier);
 
+      if (value.hasError) {
+        final failedId = widget.item.youtubeVideoId ?? videoId;
+        _handleStreamFailure(failedId);
+        return;
+      }
+
       if (value.metaData.duration > Duration.zero) {
         notifier.updateExternalPlayback(duration: value.metaData.duration);
       }
 
       switch (value.playerState) {
         case yt_iframe.PlayerState.playing:
+          _retryTimer?.cancel();
+          _watchdogTimer?.cancel();
+          _handledError = false;
           if (!_streamStarted) {
             setState(() => _streamStarted = true);
           }
@@ -1015,6 +1001,8 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
 
   @override
   void dispose() {
+    _retryTimer?.cancel();
+    _watchdogTimer?.cancel();
     _videoStateSub?.cancel();
     _stateSub?.cancel();
     _ytController?.close();
@@ -1023,7 +1011,9 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
 
   @override
   Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
+    final isLoading = ref.watch(
+      playerProvider.select((s) => s.isLoadingOrBuffering),
+    );
 
     ref.listen<PlayerState>(playerProvider, (prev, next) {
       final controller = _ytController;
@@ -1042,129 +1032,127 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
     });
 
     if (_ytController == null) {
-      return Center(
-        child: GlassContainer(
-          borderRadius: MuseSpacing.borderRadiusXl,
-          blurSigma: 14,
-          fillAlpha: 0.36,
-          glowColor: widget.item.accentColor,
-          padding: const EdgeInsets.all(MuseSpacing.xl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              MuseArtwork(
-                size: 220,
-                accentColor: widget.item.accentColor,
-                imageUrl: widget.item.artworkUrl,
-                fallbackIcon: Icons.music_note_rounded,
-                borderRadius: MuseSpacing.borderRadiusLg,
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final size = (constraints.biggest.shortestSide - 24).clamp(
+            220.0,
+            340.0,
+          );
+          return Center(
+            child: GlassContainer(
+              borderRadius: MuseSpacing.borderRadiusXl,
+              blurSigma: 14,
+              fillAlpha: 0.36,
+              glowColor: widget.item.accentColor,
+              padding: const EdgeInsets.all(MuseSpacing.md),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  MuseArtwork(
+                    size: size,
+                    accentColor: widget.item.accentColor,
+                    imageUrl: widget.item.artworkUrl,
+                    fallbackIcon: Icons.music_note_rounded,
+                    borderRadius: MuseSpacing.borderRadiusLg,
+                  ),
+                  if (!kIsWeb &&
+                      Platform.isWindows &&
+                      widget.item.externalUrl != null) ...[
+                    const SizedBox(height: MuseSpacing.md),
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        final uri = Uri.tryParse(widget.item.externalUrl!);
+                        if (uri != null) {
+                          launchUrl(uri, mode: LaunchMode.externalApplication);
+                        }
+                      },
+                      icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                      label: const Text('Open Full Song Stream'),
+                    ),
+                  ],
+                ],
               ),
-              if (!kIsWeb &&
-                  Platform.isWindows &&
-                  widget.item.externalUrl != null) ...[
-                const SizedBox(height: MuseSpacing.lg),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    final uri = Uri.tryParse(widget.item.externalUrl!);
-                    if (uri != null) {
-                      launchUrl(uri, mode: LaunchMode.externalApplication);
-                    }
-                  },
-                  icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                  label: const Text('Open Full Song Stream'),
-                ),
-              ],
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       );
     }
 
-    // Compliant >= 200x200 unobstructed stream viewport with crisp artwork
-    // shown during initialization/buffering so YouTube's red splash button
-    // never flashes on track switches.
+    // Compliant >= 200x200 unobstructed stream viewport aligned cleanly to full
+    // width with full-bleed cover art during load — zero cropping or text noise.
     return Center(
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            GlassContainer(
-              borderRadius: MuseSpacing.borderRadiusXl,
-              blurSigma: 14,
-              fillAlpha: 0.34,
-              glowColor: widget.item.accentColor,
-              glowBlur: 28,
-              padding: const EdgeInsets.all(MuseSpacing.sm),
-              child: ClipRRect(
-                borderRadius: MuseSpacing.borderRadiusLg,
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(
-                    minWidth: 240,
-                    minHeight: 200,
-                    maxWidth: 420,
-                  ),
-                  child: AspectRatio(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minWidth: 240,
+          minHeight: 200,
+          maxWidth: 460,
+        ),
+        child: GlassContainer(
+          borderRadius: MuseSpacing.borderRadiusXl,
+          blurSigma: 14,
+          fillAlpha: 0.34,
+          glowColor: widget.item.accentColor,
+          glowBlur: 32,
+          padding: const EdgeInsets.all(MuseSpacing.xs + 2),
+          child: ClipRRect(
+            borderRadius: MuseSpacing.borderRadiusLg,
+            child: AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  yt_iframe.YoutubePlayer(
+                    key: const ValueKey('muse_yt_stage'),
+                    controller: _ytController!,
                     aspectRatio: 16 / 9,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        yt_iframe.YoutubePlayer(
-                          key: const ValueKey('muse_yt_stage'),
-                          controller: _ytController!,
-                          aspectRatio: 16 / 9,
-                        ),
-                        IgnorePointer(
-                          ignoring: _streamStarted,
-                          child: AnimatedOpacity(
-                            duration: const Duration(milliseconds: 220),
-                            opacity: _streamStarted ? 0.0 : 1.0,
-                            child: Container(
-                              color: MuseColors.surface,
-                              alignment: Alignment.center,
-                              child: Stack(
-                                fit: StackFit.expand,
-                                alignment: Alignment.center,
-                                children: [
-                                  MuseArtwork(
-                                    size: 320,
-                                    accentColor: widget.item.accentColor,
-                                    imageUrl: widget.item.artworkUrl,
-                                    fallbackIcon: Icons.music_note_rounded,
-                                    borderRadius: BorderRadius.zero,
-                                  ),
-                                  Container(
-                                    color: Colors.black.withValues(alpha: 0.28),
-                                    alignment: Alignment.center,
-                                    child: const SizedBox(
-                                      width: 28,
-                                      height: 28,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2.5,
-                                        color: MuseColors.primaryLight,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                  ),
+                  IgnorePointer(
+                    ignoring: _streamStarted,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 220),
+                      opacity: _streamStarted ? 0.0 : 1.0,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (widget.item.artworkUrl != null &&
+                              widget.item.artworkUrl!.isNotEmpty)
+                            CachedNetworkImage(
+                              imageUrl: widget.item.artworkUrl!,
+                              fit: BoxFit.cover,
+                              memCacheWidth: 900,
+                              errorWidget: (_, _, _) => MuseArtwork(
+                                size: 360,
+                                accentColor: widget.item.accentColor,
+                                fallbackIcon: Icons.music_note_rounded,
+                                borderRadius: BorderRadius.zero,
+                              ),
+                            )
+                          else
+                            MuseArtwork(
+                              size: 360,
+                              accentColor: widget.item.accentColor,
+                              fallbackIcon: Icons.music_note_rounded,
+                              borderRadius: BorderRadius.zero,
+                            ),
+                          if (!_streamStarted || isLoading)
+                            const Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 0,
+                              child: LinearProgressIndicator(
+                                minHeight: 3,
+                                backgroundColor: Colors.transparent,
+                                color: MuseColors.primaryLight,
                               ),
                             ),
-                          ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
+                ],
               ),
             ),
-            if (!_streamStarted) ...[
-              const SizedBox(height: MuseSpacing.sm),
-              Text(
-                'Loading studio stream…',
-                style: textTheme.labelSmall?.copyWith(
-                  color: MuseColors.textSecondary,
-                ),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );

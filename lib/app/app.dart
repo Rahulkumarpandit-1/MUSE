@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../core/theme/theme.dart';
 import '../features/player/data/audio_engine.dart';
 import '../features/player/presentation/player_controller.dart';
+import '../shared/widgets/muse_splash_overlay.dart';
 import 'router.dart';
 
 /// Root widget for the MUSE application.
@@ -41,6 +42,8 @@ class _MuseAppState extends State<MuseApp> {
         debugShowCheckedModeBanner: false,
         theme: MuseTheme.dark,
         routerConfig: _router,
+        builder: (_, child) =>
+            MuseSplashOverlay(child: child ?? const SizedBox.shrink()),
       ),
     );
   }

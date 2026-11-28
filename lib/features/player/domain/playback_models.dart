@@ -91,8 +91,11 @@ class PlayableItem {
   final bool isLiveStream;
   final bool isPreviewClip;
 
-  String get displaySourceLabel =>
-      isPreviewClip ? '30s Preview' : providerType.displayName;
+  String get displaySourceLabel => providerType == MusicProviderType.local
+      ? 'Local'
+      : providerType == MusicProviderType.radioBrowser
+      ? 'Radio'
+      : '';
 
   PlayableItem copyWith({
     String? artworkUrl,
@@ -344,7 +347,7 @@ class PlayerState {
     this.volume = 0.8,
     this.shuffleEnabled = false,
     this.repeatMode = MuseRepeatMode.off,
-    this.infiniteQueueEnabled = true,
+    this.infiniteQueueEnabled = false,
     this.isLoadingInfiniteQueue = false,
     this.externalSeekRevision = 0,
     this.likedIds = const {},
@@ -439,13 +442,12 @@ class PlayerState {
 
 /// Song-centric UI helpers for [PlayableItem].
 extension PlayableItemUiX on PlayableItem {
-  /// Clean pill label without surfacing platform clutter like "YouTube".
+  /// Clean pill label without surfacing platform or "Preview" clutter.
   String get uiBadgeLabel {
     if (isLiveStream) return 'Live Radio';
-    if (isPreviewClip) return 'Preview';
     if (providerType == MusicProviderType.local) return 'Local';
     if (providerType == MusicProviderType.radioBrowser) return 'Radio';
-    // Hide "Song" badge for YouTube — it's the default, no need to badge it.
+    // Never show "Song" or "Preview" pills in UI.
     return '';
   }
 

@@ -24,6 +24,7 @@ class MuseTrackTile extends StatefulWidget {
     this.onViewLyrics,
     this.onAddToPlaylist,
     this.onDownload,
+    this.onMoreActions,
     this.isDownloaded = false,
     this.downloadProgress,
     this.duration,
@@ -46,6 +47,7 @@ class MuseTrackTile extends StatefulWidget {
   final VoidCallback? onViewLyrics;
   final VoidCallback? onAddToPlaylist;
   final VoidCallback? onDownload;
+  final VoidCallback? onMoreActions;
   final bool isDownloaded;
   final double? downloadProgress;
   final Duration? duration;
@@ -70,6 +72,7 @@ class _MuseTrackTileState extends State<MuseTrackTile> {
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
     final hasExtraActions =
+        widget.onMoreActions != null ||
         widget.onDownload != null ||
         widget.onAddToPlaylist != null ||
         widget.onViewLyrics != null;
@@ -95,8 +98,11 @@ class _MuseTrackTileState extends State<MuseTrackTile> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final compactRow = constraints.maxWidth < 460;
+              final lowerLabel = widget.sourceLabel.toLowerCase();
               final showBadge =
-                  widget.sourceLabel.isNotEmpty && widget.sourceLabel != 'Song';
+                  widget.sourceLabel.isNotEmpty &&
+                  widget.sourceLabel != 'Song' &&
+                  !lowerLabel.contains('preview');
 
               return Row(
                 children: [
@@ -245,6 +251,22 @@ class _MuseTrackTileState extends State<MuseTrackTile> {
                         ),
                         tooltip: 'View lyrics',
                       ),
+                    if (widget.onMoreActions != null)
+                      IconButton(
+                        onPressed: widget.onMoreActions,
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.all(6),
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        icon: const Icon(
+                          Icons.more_vert_rounded,
+                          size: 18,
+                          color: MuseColors.textSecondary,
+                        ),
+                        tooltip: 'More options',
+                      ),
                   ],
                   IconButton(
                     onPressed: widget.onToggleLike,
@@ -267,7 +289,32 @@ class _MuseTrackTileState extends State<MuseTrackTile> {
                         ? 'Remove from Liked'
                         : 'Add to Liked',
                   ),
-                  if (compactRow && hasExtraActions)
+                  if (compactRow && widget.onMoreActions != null)
+                    IconButton(
+                      onPressed: widget.onMoreActions,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.all(4),
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
+                      icon: widget.downloadProgress != null
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: MuseColors.secondary,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.more_vert_rounded,
+                              size: 20,
+                              color: MuseColors.textSecondary,
+                            ),
+                      tooltip: 'More options',
+                    )
+                  else if (compactRow && hasExtraActions)
                     PopupMenuButton<String>(
                       padding: const EdgeInsets.all(4),
                       icon: widget.downloadProgress != null

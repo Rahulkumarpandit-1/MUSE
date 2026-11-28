@@ -7,13 +7,14 @@ import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/glass_container.dart';
+import '../../../shared/widgets/muse_logo.dart';
 import '../../../shared/widgets/source_badge.dart';
 import '../../sync/presentation/sync_controller.dart';
 import '../../sync/presentation/sync_dialog.dart';
 import 'api_keys_dialog.dart';
 
-/// Settings screen showing active music integrations, API key management,
-/// and local library configuration.
+/// Settings screen showing music sources, cloud sync, library backup, and
+/// app preferences without technical clutter.
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
@@ -44,12 +45,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               children: [
                 _SettingsRow(
                   icon: Icons.music_note_rounded,
-                  title: 'Songs Stream Engine',
-                  subtitle:
-                      'Powered by your Music Data API v3 key for full-length songs',
-                  badgeLabel: config.hasYoutubeKey
-                      ? 'Configured'
-                      : 'Add API Key',
+                  title: 'Full-Length Song Engine',
+                  subtitle: 'Configure your personal API key for full songs',
+                  badgeLabel: config.hasYoutubeKey ? 'Connected' : 'Add Key',
                   badgeColor: config.hasYoutubeKey
                       ? MuseColors.success
                       : MuseColors.warning,
@@ -57,16 +55,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 const _SettingsRow(
                   icon: Icons.radio_rounded,
-                  title: 'Radio Browser',
-                  subtitle: 'Live global stations · no API key required',
-                  badgeLabel: 'Live · Ready',
+                  title: 'Singer Mixes & Live Stations',
+                  subtitle: 'Curated singer mixes, charts & broadcast feeds',
+                  badgeLabel: 'Ready',
                   badgeColor: MuseColors.success,
                 ),
                 _SettingsRow(
                   icon: Icons.folder_open_rounded,
                   title: 'Local Music Library',
                   subtitle:
-                      'Personal MP3/FLAC/M4A/OGG files with ID3/Vorbis tags',
+                      'Play MP3, FLAC, M4A & OGG files stored on this device',
                   badgeLabel: '$localCount track(s)',
                   badgeColor: MuseColors.primary,
                   onTap: () => ref
@@ -75,9 +73,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 _SettingsRow(
                   icon: Icons.eco_outlined,
-                  title: 'Indie & Creative Commons Section',
-                  subtitle: 'Dedicated archive kept separate from main Home',
-                  badgeLabel: config.hasJamendoKey ? 'Configured' : 'Optional',
+                  title: 'Indie & Creative Commons',
+                  subtitle: 'Optional Archive ID for independent artists',
+                  badgeLabel: config.hasJamendoKey ? 'Connected' : 'Optional',
                   badgeColor: config.hasJamendoKey
                       ? MuseColors.success
                       : MuseColors.textSecondary,
@@ -95,79 +93,40 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             const SizedBox(height: MuseSpacing.xl),
-            const _SettingsGroup(
-              title: 'Lyrics & Discovery',
-              children: [
-                _SettingsRow(
-                  icon: Icons.lyrics_outlined,
-                  title: 'Automatic Lyrics Fallback Chain',
-                  subtitle:
-                      '1. Embedded file tags  →  2. LRCLIB (synced/plain)  →  3. lyrics.ovh',
-                  badgeLabel: 'Active · 3 Sources',
-                  badgeColor: MuseColors.secondary,
-                ),
-                _SettingsRow(
-                  icon: Icons.all_inclusive_rounded,
-                  title: 'Infinite Queue Autoplay',
-                  subtitle:
-                      'Automatically queues similar songs before your current playlist finishes',
-                  badgeLabel: 'Active',
-                  badgeColor: MuseColors.primary,
-                ),
-              ],
-            ),
-            const SizedBox(height: MuseSpacing.xl),
             _SettingsGroup(
-              title: 'Playback & Personal Library',
+              title: 'Features & Library',
               children: [
                 const _SettingsRow(
-                  icon: Icons.audiotrack_rounded,
-                  title: 'Hybrid Audio Engine',
-                  subtitle:
-                      'Active across Radio, Local audio & synced full-length song streams',
-                  badgeLabel: 'Active',
-                  badgeColor: MuseColors.success,
-                ),
-                const _SettingsRow(
-                  icon: Icons.storage_rounded,
-                  title: 'SQLite Personal Library & History',
-                  subtitle:
-                      'Normalized local storage for likes, playlists, albums, artists & history',
-                  badgeLabel: 'Active',
-                  badgeColor: MuseColors.success,
-                ),
-                const _SettingsRow(
-                  icon: Icons.radio_rounded,
-                  title: 'Radio & Discovery Engine',
-                  subtitle:
-                      'Artist radio, genre/language/country radio & Radio Browser stations',
-                  badgeLabel: 'Active',
-                  badgeColor: MuseColors.success,
+                  icon: Icons.lyrics_outlined,
+                  title: 'Synced Lyrics',
+                  subtitle: 'Word-for-word synced & plain lyrics lookup',
+                  badgeLabel: 'Enabled',
+                  badgeColor: MuseColors.secondary,
                 ),
                 const _SettingsRow(
                   icon: Icons.auto_awesome_outlined,
-                  title: 'Local Recommendation Engine',
+                  title: 'Personalized Recommendations',
                   subtitle:
-                      'Content-based scoring computed locally at zero cost',
-                  badgeLabel: 'Active',
+                      'Custom mixes tuned from your likes, artists & Electro taste',
+                  badgeLabel: 'Enabled',
                   badgeColor: MuseColors.success,
                 ),
                 const _SettingsRow(
                   icon: Icons.download_for_offline_outlined,
-                  title: 'Offline Downloads & Cache',
+                  title: 'Offline Downloads',
                   subtitle:
-                      'Save Creative Commons & direct-audio tracks locally + instant home cache',
-                  badgeLabel: 'Active',
+                      'Save downloadable songs locally for offline listening',
+                  badgeLabel: 'Enabled',
                   badgeColor: MuseColors.secondary,
                 ),
                 _SettingsRow(
                   icon: Icons.cloud_sync_outlined,
                   title: 'Cloud Sync & Backup',
                   subtitle: syncState.isAuthenticated
-                      ? 'Connected · ${syncState.email ?? "Anonymous"}'
+                      ? 'Connected · ${syncState.email ?? "Synced account"}'
                       : config.hasSupabaseConfig
                       ? 'Configured — tap to sign in and sync'
-                      : 'Sync library across devices via Supabase',
+                      : 'Back up playlists & favorites across Android & Windows',
                   badgeLabel: syncState.isAuthenticated
                       ? 'Connected'
                       : config.hasSupabaseConfig
@@ -189,8 +148,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 _SettingsRow(
                   icon: Icons.file_download_outlined,
                   title: 'Export Library Backup',
-                  subtitle: 'Save your entire library as a JSON file',
-                  badgeLabel: 'Local',
+                  subtitle: 'Save your playlists & likes as a JSON file',
+                  badgeLabel: 'Export',
                   badgeColor: MuseColors.secondary,
                   onTap: () async {
                     final path = await ref
@@ -208,8 +167,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 _SettingsRow(
                   icon: Icons.file_upload_outlined,
                   title: 'Import Library Backup',
-                  subtitle: 'Restore from a previously exported JSON file',
-                  badgeLabel: 'Local',
+                  subtitle: 'Restore playlists & likes from a backup file',
+                  badgeLabel: 'Import',
                   badgeColor: MuseColors.secondary,
                   onTap: () async {
                     final rows = await ref
@@ -231,16 +190,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             ),
             const SizedBox(height: MuseSpacing.xl),
-            const _SettingsGroup(
+            _SettingsGroup(
               title: 'About',
               children: [
-                _SettingsRow(
-                  icon: Icons.info_outline_rounded,
-                  title: '${AppStrings.appName} v${AppStrings.appVersion}',
-                  subtitle:
-                      'Phase 10 — Cloud sync, library backup & final optimization',
-                  badgeLabel: 'Active',
-                  badgeColor: MuseColors.success,
+                Padding(
+                  padding: const EdgeInsets.all(MuseSpacing.md + 2),
+                  child: Row(
+                    children: [
+                      const MuseLogoMark(size: 36, showGlow: false),
+                      const SizedBox(width: MuseSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${AppStrings.appName} v${AppStrings.appVersion}',
+                              style: textTheme.titleSmall,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              AppStrings.appTagline,
+                              style: textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -285,8 +261,6 @@ class _SettingsGroup extends StatelessWidget {
   }
 }
 
-// ── End settings row ──
-
 class _SettingsRow extends StatelessWidget {
   const _SettingsRow({
     required this.icon,
@@ -312,13 +286,18 @@ class _SettingsRow extends StatelessWidget {
       onTap: onTap,
       borderRadius: MuseSpacing.borderRadiusMd,
       child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: MuseSpacing.lg,
-          vertical: MuseSpacing.md,
-        ),
+        padding: const EdgeInsets.all(MuseSpacing.md + 2),
         child: Row(
           children: [
-            Icon(icon, color: MuseColors.textSecondary, size: 22),
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: badgeColor.withValues(alpha: 0.14),
+                borderRadius: MuseSpacing.borderRadiusSm,
+              ),
+              child: Icon(icon, color: badgeColor, size: 20),
+            ),
             const SizedBox(width: MuseSpacing.md),
             Expanded(
               child: Column(

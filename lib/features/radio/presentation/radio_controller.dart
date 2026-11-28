@@ -38,8 +38,8 @@ final radioDiscoveryServiceProvider = Provider<RadioDiscoveryService>((ref) {
 @immutable
 class RadioState {
   const RadioState({
-    this.mode = RadioMode.stations,
-    this.activeFacet = '',
+    this.mode = RadioMode.artist,
+    this.activeFacet = 'The Weeknd',
     this.isLoading = false,
     this.mix,
     this.errorMessage,
@@ -82,7 +82,12 @@ class RadioController extends Notifier<RadioState> {
 
     final shouldAutoLoad = ref.read(radioAutoLoadProvider);
     if (shouldAutoLoad) {
-      Future.microtask(loadPopularStations);
+      Future.microtask(
+        () => startArtistRadio(
+          RadioDiscoveryPresets.sampleArtists.first,
+          autoPlay: false,
+        ),
+      );
       return const RadioState(isLoading: true);
     }
 

@@ -33,7 +33,10 @@ class YouTubeProvider implements SearchableMusicProvider {
   bool get isLiveIntegration => true;
 
   @override
-  Future<ProviderSearchOutcome> search(SearchQuery query) async {
+  Future<ProviderSearchOutcome> search(
+    SearchQuery query, {
+    bool skipDurationsLookup = false,
+  }) async {
     final wantsTracks =
         query.entityType == SearchEntityType.all ||
         query.entityType == SearchEntityType.tracks;
@@ -54,6 +57,7 @@ class YouTubeProvider implements SearchableMusicProvider {
       'type': 'video',
       'videoCategoryId': '10',
       'videoEmbeddable': 'true',
+      'videoSyndicated': 'true',
       'maxResults': limit,
       'q': searchTerm,
       'key': apiKey.trim(),
@@ -150,7 +154,7 @@ class YouTubeProvider implements SearchableMusicProvider {
     }
 
     // Best-effort lookup of video durations via `videos.list` (1 quota unit).
-    if (videoIds.isNotEmpty) {
+    if (!skipDurationsLookup && videoIds.isNotEmpty) {
       final durations = await _fetchDurations(videoIds);
       for (int i = 0; i < tracks.length; i++) {
         final vid = tracks[i].sources.first.providerTrackId;
@@ -168,6 +172,29 @@ class YouTubeProvider implements SearchableMusicProvider {
       artists: artistsByKey.values.toList(),
       latency: stopwatch.elapsed,
     );
+  }
+
+  /// Fast single-roundtrip resolver for finding an embeddable audio/lyric
+  /// stream while skipping any previously blocked [excludeVideoIds].
+  Future<Track?> findPlayableMatch(
+    String queryText, {
+    Set<String> excludeVideoIds = const {},
+  }) async {
+    final outcome = await search(
+      SearchQuery(
+        text: queryText,
+        entityType: SearchEntityType.tracks,
+        limitPerProvider: excludeVideoIds.isEmpty ? 3 : 5,
+      ),
+      skipDurationsLookup: true,
+    );
+    for (final track in outcome.tracks) {
+      final vid = track.sources.firstOrNull?.providerTrackId ?? '';
+      if (vid.isNotEmpty && !excludeVideoIds.contains(vid)) {
+        return track;
+      }
+    }
+    return null;
   }
 
   /// Biases user searches toward official audio / song uploads rather than

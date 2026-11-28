@@ -18,6 +18,7 @@ import '../../../shared/widgets/glass_container.dart';
 import '../../../shared/widgets/lyrics_sheet.dart';
 import '../../../shared/widgets/media_card.dart';
 import '../../../shared/widgets/section_header.dart';
+import '../../../shared/widgets/track_actions_sheet.dart';
 import '../../../shared/widgets/track_list_tile.dart';
 import '../../albums/presentation/album_detail_sheet.dart';
 import '../../artists/presentation/artist_detail_sheet.dart';
@@ -94,14 +95,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   Future<void> _startArtistSongStation(String artistQuery) async {
     final playerNotifier = ref.read(playerProvider.notifier);
     final config = ref.read(museConfigProvider).value ?? const MuseConfig();
-    if (!ref.read(playerProvider).infiniteQueueEnabled) {
-      playerNotifier.toggleInfiniteQueue();
-    }
 
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(content: Text('Starting $artistQuery Song Station…')),
+        SnackBar(content: Text('Starting $artistQuery Song Mix…')),
       );
 
     if (config.hasYoutubeKey) {
@@ -233,6 +231,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                             triggerTrackDownload(context, ref, t),
                         onAddToPlaylist: (t) =>
                             showAddToPlaylistSheet(context, t),
+                        onMoreActions: (t, queue) => showTrackActionsSheet(
+                          context,
+                          ref,
+                          track: t,
+                          queueContext: queue,
+                        ),
                         onViewLyrics: (t) => showMuseLyricsSheet(
                           context,
                           title: t.title,
@@ -274,6 +278,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         onToggleLike: playerNotifier.toggleLikeTrack,
                         onAddToPlaylist: (track) =>
                             showAddToPlaylistSheet(context, track),
+                        onMoreActions: (track, queue) => showTrackActionsSheet(
+                          context,
+                          ref,
+                          track: track,
+                          queueContext: queue,
+                        ),
                         onViewLyrics: (track) {
                           final localSource = track.sources
                               .where(
@@ -373,6 +383,7 @@ class _IdleSearchBody extends ConsumerWidget {
     required this.onDownload,
     required this.onAddToPlaylist,
     required this.onViewLyrics,
+    required this.onMoreActions,
     required this.onSelectCategory,
   });
 
@@ -392,18 +403,21 @@ class _IdleSearchBody extends ConsumerWidget {
   final ValueChanged<Track> onDownload;
   final ValueChanged<Track> onAddToPlaylist;
   final ValueChanged<Track> onViewLyrics;
+  final void Function(Track track, List<Track> queue) onMoreActions;
   final void Function(SearchEntityType entity, String? suggestedQuery)
   onSelectCategory;
 
   static const _quickTags = [
+    'Bollywood',
+    'Punjabi',
+    'English',
+    'Arijit Singh',
+    'Diljit Dosanjh',
     'The Weeknd',
-    'Dua Lipa',
-    'SZA',
-    'Billie Eilish',
     'Electro',
+    'SZA',
     'Pop',
     'R&B',
-    'Jazz',
   ];
 
   static const _artistStations = [
@@ -413,7 +427,18 @@ class _IdleSearchBody extends ConsumerWidget {
       Color(0xFF7D2E38),
       'The Weeknd',
     ),
-    ('SZA Station', 'R&B & neo-soul vibes', Color(0xFF1E4C63), 'SZA'),
+    (
+      'Arijit Singh Station',
+      'Bollywood hits & soulful voices',
+      Color(0xFF8C3B2B),
+      'Arijit Singh',
+    ),
+    (
+      'Diljit Dosanjh Mix',
+      'Punjabi anthems & vibes',
+      Color(0xFF7D561E),
+      'Diljit Dosanjh',
+    ),
     (
       'Electro & Dance',
       'Electronic beats & EDM',
@@ -426,18 +451,7 @@ class _IdleSearchBody extends ConsumerWidget {
       Color(0xFF5D2D6E),
       'Dua Lipa',
     ),
-    (
-      'Chris Brown Station',
-      'R&B hits & collaborations',
-      Color(0xFF6B4423),
-      'Chris Brown',
-    ),
-    (
-      'Billie Eilish Station',
-      'Alt-pop & atmospheric',
-      Color(0xFF234D41),
-      'Billie Eilish',
-    ),
+    ('SZA Station', 'R&B & neo-soul vibes', Color(0xFF1E4C63), 'SZA'),
   ];
 
   @override
@@ -568,6 +582,7 @@ class _IdleSearchBody extends ConsumerWidget {
                   onToggleLike: () => onToggleLike(track),
                   onAddToPlaylist: () => onAddToPlaylist(track),
                   onViewLyrics: () => onViewLyrics(track),
+                  onMoreActions: () => onMoreActions(track, topSongs),
                 );
               },
             ),
@@ -701,11 +716,39 @@ class _CategoryGrid extends StatelessWidget {
 
   static const _categories = [
     (
-      'Tracks',
-      Icons.audiotrack_rounded,
-      Color(0xFFC06C00),
+      'Bollywood Hits',
+      Icons.movie_filter_rounded,
+      Color(0xFF8C3B2B),
       SearchEntityType.tracks,
-      'Top Hits',
+      'Bollywood Hindi hits',
+    ),
+    (
+      'Punjabi Vibes',
+      Icons.local_fire_department_rounded,
+      Color(0xFF7D561E),
+      SearchEntityType.tracks,
+      'Punjabi hit songs',
+    ),
+    (
+      'English Pop & R&B',
+      Icons.language_rounded,
+      Color(0xFF213C4E),
+      SearchEntityType.tracks,
+      'English Pop hits',
+    ),
+    (
+      'Global Top Hits',
+      Icons.public_rounded,
+      Color(0xFF6B2D39),
+      SearchEntityType.tracks,
+      'Global Top Hits',
+    ),
+    (
+      'Electro & Synth',
+      Icons.bolt_rounded,
+      Color(0xFF43326B),
+      SearchEntityType.tracks,
+      'Electro dance music',
     ),
     (
       'Artists',
@@ -722,11 +765,11 @@ class _CategoryGrid extends StatelessWidget {
       'After Hours',
     ),
     (
-      'Electro & Synth',
-      Icons.bolt_rounded,
-      Color(0xFF43326B),
+      'Hip-Hop',
+      Icons.mic_rounded,
+      Color(0xFF3E2D5E),
       SearchEntityType.tracks,
-      'Electro',
+      'Hip-Hop hits',
     ),
   ];
 
@@ -845,6 +888,7 @@ class _SearchResultsBody extends StatelessWidget {
     required this.onToggleLike,
     required this.onAddToPlaylist,
     required this.onViewLyrics,
+    required this.onMoreActions,
     required this.onResetFilters,
   });
 
@@ -860,6 +904,7 @@ class _SearchResultsBody extends StatelessWidget {
   final ValueChanged<Track> onToggleLike;
   final ValueChanged<Track> onAddToPlaylist;
   final ValueChanged<Track> onViewLyrics;
+  final void Function(Track track, List<Track> queue) onMoreActions;
   final VoidCallback onResetFilters;
 
   @override
@@ -873,37 +918,6 @@ class _SearchResultsBody extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (results.containsPreviewData) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: MuseSpacing.md,
-              vertical: MuseSpacing.sm,
-            ),
-            decoration: BoxDecoration(
-              color: MuseColors.surfaceVariant,
-              borderRadius: MuseSpacing.borderRadiusSm,
-              border: Border.all(color: MuseColors.borderSubtle),
-            ),
-            child: Row(
-              children: [
-                const Icon(
-                  Icons.science_outlined,
-                  size: 16,
-                  color: MuseColors.primary,
-                ),
-                const SizedBox(width: MuseSpacing.sm),
-                Expanded(
-                  child: Text(
-                    'Preview mode: querying local sample adapters (${results.queriedProviders.length} providers).',
-                    style: textTheme.bodySmall,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: MuseSpacing.md),
-        ],
-
         if (results.hasFailures) ...[
           Container(
             padding: const EdgeInsets.all(MuseSpacing.md),
@@ -1011,10 +1025,8 @@ class _SearchResultsBody extends StatelessWidget {
   Widget _buildTrackRow(BuildContext context, Track track) {
     final primary = track.primarySource;
     final extraSourceCount = track.sources.length - 1;
-    final baseLabel = primary == null
+    final baseLabel = primary == null || primary.isPreviewClip
         ? ''
-        : primary.isPreviewClip
-        ? 'Preview'
         : primary.providerType.uiLabel;
     final sourceLabel = extraSourceCount > 0 && baseLabel.isNotEmpty
         ? '$baseLabel +$extraSourceCount'
@@ -1047,6 +1059,7 @@ class _SearchResultsBody extends StatelessWidget {
       onToggleLike: () => onToggleLike(track),
       onAddToPlaylist: () => onAddToPlaylist(track),
       onViewLyrics: () => onViewLyrics(track),
+      onMoreActions: () => onMoreActions(track, results.tracks),
     );
   }
 

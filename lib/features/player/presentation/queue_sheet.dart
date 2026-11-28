@@ -6,11 +6,13 @@ import '../../../core/theme/muse_spacing.dart';
 import '../../../shared/widgets/glass_container.dart';
 import '../../../shared/widgets/muse_artwork.dart';
 import '../../../shared/widgets/source_badge.dart';
+import '../../../shared/widgets/track_actions_sheet.dart';
 import '../domain/playback_models.dart';
 import 'player_controller.dart';
 
 /// Opens a frosted glass bottom sheet displaying the current playback queue,
-/// Infinite Queue (`∞ Autoplay`) control, drag-to-reorder handles, and remove actions.
+/// shuffle queue control, triple-dot options, drag-to-reorder handles, and
+/// instant track jumping.
 Future<void> showMuseQueueSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
@@ -30,8 +32,8 @@ class _MuseQueueSheetBody extends ConsumerWidget {
     final textTheme = Theme.of(context).textTheme;
 
     return DraggableScrollableSheet(
-      initialChildSize: 0.65,
-      minChildSize: 0.4,
+      initialChildSize: 0.68,
+      minChildSize: 0.42,
       maxChildSize: 0.92,
       expand: false,
       builder: (_, scrollController) {
@@ -40,7 +42,7 @@ class _MuseQueueSheetBody extends ConsumerWidget {
             top: Radius.circular(MuseSpacing.radiusXl),
           ),
           blurSigma: 24,
-          fillAlpha: 0.84,
+          fillAlpha: 0.86,
           borderColor: Colors.white.withValues(alpha: 0.14),
           child: Column(
             children: [
@@ -72,57 +74,22 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                           Text(
                             state.queue.isEmpty
                                 ? 'No tracks queued'
-                                : state.infiniteQueueEnabled
-                                ? '${state.queue.length} track(s) · Autoplay active'
-                                : '${state.queue.length} track(s) · Stops at end',
+                                : '${state.queue.length} track(s) · Drag to reorder',
                             style: textTheme.bodySmall,
                           ),
                         ],
                       ),
                     ),
-                    GestureDetector(
-                      onTap: notifier.toggleInfiniteQueue,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: MuseSpacing.sm + 2,
-                          vertical: 5,
+                    if (state.queue.length > 2)
+                      IconButton(
+                        onPressed: notifier.shuffleQueue,
+                        icon: const Icon(
+                          Icons.shuffle_rounded,
+                          size: 20,
+                          color: MuseColors.primaryLight,
                         ),
-                        decoration: BoxDecoration(
-                          color: state.infiniteQueueEnabled
-                              ? MuseColors.primary.withValues(alpha: 0.2)
-                              : Colors.white.withValues(alpha: 0.06),
-                          borderRadius: MuseSpacing.borderRadiusRound,
-                          border: Border.all(
-                            color: state.infiniteQueueEnabled
-                                ? MuseColors.primary
-                                : Colors.white.withValues(alpha: 0.15),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.all_inclusive_rounded,
-                              size: 14,
-                              color: state.infiniteQueueEnabled
-                                  ? MuseColors.primaryLight
-                                  : MuseColors.textSecondary,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Autoplay',
-                              style: textTheme.labelSmall?.copyWith(
-                                color: state.infiniteQueueEnabled
-                                    ? MuseColors.primaryLight
-                                    : MuseColors.textSecondary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
+                        tooltip: 'Shuffle upcoming queue',
                       ),
-                    ),
                     if (state.queue.isNotEmpty)
                       TextButton(
                         onPressed: () {
@@ -155,7 +122,7 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                           ),
                           const SizedBox(height: MuseSpacing.xs),
                           Text(
-                            'Tap any song or station to start listening. Infinite Queue will automatically queue similar tracks.',
+                            'Pick any playlist, category, or song to start listening right away.',
                             style: textTheme.bodySmall,
                             textAlign: TextAlign.center,
                           ),
@@ -164,7 +131,7 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                     ),
                   ),
                 )
-              else ...[
+              else
                 Expanded(
                   child: ReorderableListView.builder(
                     scrollController: scrollController,
@@ -188,7 +155,7 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                         child: ListTile(
                           onTap: () => notifier.skipToIndex(index),
                           leading: MuseArtwork(
-                            size: 44,
+                            size: 46,
                             accentColor: item.accentColor,
                             imageUrl: item.artworkUrl,
                             fallbackIcon: item.fallbackIcon,
@@ -228,6 +195,19 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               IconButton(
+                                onPressed: () => showTrackActionsSheet(
+                                  context,
+                                  ref,
+                                  track: item.toTrack(),
+                                ),
+                                icon: const Icon(
+                                  Icons.more_vert_rounded,
+                                  size: 18,
+                                  color: MuseColors.textSecondary,
+                                ),
+                                tooltip: 'More options',
+                              ),
+                              IconButton(
                                 onPressed: () =>
                                     notifier.removeFromQueue(index),
                                 icon: const Icon(Icons.close_rounded, size: 18),
@@ -250,32 +230,6 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                     },
                   ),
                 ),
-                if (state.isLoadingInfiniteQueue)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: MuseSpacing.xl,
-                      vertical: MuseSpacing.sm,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: MuseColors.primaryLight,
-                          ),
-                        ),
-                        const SizedBox(width: MuseSpacing.sm),
-                        Text(
-                          'Finding similar songs for Infinite Queue...',
-                          style: textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-              ],
             ],
           ),
         );

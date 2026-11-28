@@ -401,6 +401,8 @@ void main() {
         );
 
         final notifier = container.read(playerProvider.notifier);
+        expect(container.read(playerProvider).infiniteQueueEnabled, isFalse);
+        notifier.toggleInfiniteQueue();
         expect(container.read(playerProvider).infiniteQueueEnabled, isTrue);
 
         await notifier.playItem(seed);
@@ -475,6 +477,84 @@ void main() {
         expect(state.currentItem?.id, 'ps_1');
         expect(state.queue.length, 1);
         expect(state.isPlaying, isTrue);
+      },
+    );
+
+    test(
+      'playNext, shuffleQueue, and uiBadgeLabel hide Preview badges cleanly',
+      () async {
+        final engine = _RecordingAudioEngine();
+        final container = ProviderContainer(
+          overrides: [audioEngineProvider.overrideWithValue(engine)],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(playerProvider.notifier);
+        final q = [
+          _makeAudioItem('1', 'One'),
+          _makeAudioItem('2', 'Two'),
+          _makeAudioItem('3', 'Three'),
+        ];
+        await notifier.playQueue(q);
+
+        final nextSong = _makeAudioItem('next_up', 'Next Up');
+        notifier.playNext(nextSong);
+        expect(container.read(playerProvider).queue[1].id, 'next_up');
+
+        notifier.shuffleQueue();
+        expect(container.read(playerProvider).currentItem?.id, '1');
+        expect(container.read(playerProvider).queue.length, 4);
+
+        const previewClip = PlayableItem(
+          id: 'it_1',
+          title: 'Clip',
+          artist: 'Singer',
+          providerType: MusicProviderType.itunes,
+          availability: PlaybackAvailability.directAudio,
+          accentColor: MuseColors.primary,
+          isPreviewClip: true,
+        );
+        expect(previewClip.uiBadgeLabel, '');
+        expect(previewClip.showBadge, isFalse);
+      },
+    );
+
+    test(
+      'playNext, shuffleQueue, and uiBadgeLabel hide Preview badges cleanly',
+      () async {
+        final engine = _RecordingAudioEngine();
+        final container = ProviderContainer(
+          overrides: [audioEngineProvider.overrideWithValue(engine)],
+        );
+        addTearDown(container.dispose);
+
+        final notifier = container.read(playerProvider.notifier);
+        final q = [
+          _makeAudioItem('1', 'One'),
+          _makeAudioItem('2', 'Two'),
+          _makeAudioItem('3', 'Three'),
+        ];
+        await notifier.playQueue(q);
+
+        final nextSong = _makeAudioItem('next_up', 'Next Up');
+        notifier.playNext(nextSong);
+        expect(container.read(playerProvider).queue[1].id, 'next_up');
+
+        notifier.shuffleQueue();
+        expect(container.read(playerProvider).currentItem?.id, '1');
+        expect(container.read(playerProvider).queue.length, 4);
+
+        const previewClip = PlayableItem(
+          id: 'it_1',
+          title: 'Clip',
+          artist: 'Singer',
+          providerType: MusicProviderType.itunes,
+          availability: PlaybackAvailability.directAudio,
+          accentColor: MuseColors.primary,
+          isPreviewClip: true,
+        );
+        expect(previewClip.uiBadgeLabel, '');
+        expect(previewClip.showBadge, isFalse);
       },
     );
   });

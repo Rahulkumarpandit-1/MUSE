@@ -4,37 +4,37 @@ import '../../../data/models/radio_station.dart';
 import '../../../data/models/track.dart';
 import '../../player/domain/playback_models.dart';
 
-/// Supported Radio & Discovery modes on [RadioScreen].
+/// Supported mix & radio discovery modes on [RadioScreen].
 enum RadioMode {
-  stations(
-    label: 'Stations',
-    title: 'Internet Radio',
-    subtitle: 'Browse live Radio Browser stations worldwide',
-    icon: Icons.radio_rounded,
-  ),
   artist(
-    label: 'Artist Radio',
-    title: 'Artist Radio',
-    subtitle: 'Generate a continuous mix seeded by an artist',
+    label: 'Singer Radio',
+    title: 'Singer Song Station',
+    subtitle: 'Play continuous songs from your favorite singers',
     icon: Icons.person_rounded,
   ),
   genre(
-    label: 'Genre Radio',
-    title: 'Genre Radio',
-    subtitle: 'Explore curated stations & playable tracks by genre',
+    label: 'Genre Mix',
+    title: 'Genre Mix',
+    subtitle: 'Explore songs & live mixes by genre',
     icon: Icons.category_rounded,
   ),
   language(
-    label: 'Language Radio',
-    title: 'Language Radio',
-    subtitle: 'Discover broadcasts & songs in any language',
+    label: 'Language',
+    title: 'Language Mix',
+    subtitle: 'Hindi, Punjabi, English, Spanish & world songs',
     icon: Icons.translate_rounded,
   ),
   country(
-    label: 'Country Radio',
-    title: 'Country Radio',
-    subtitle: 'Tune into top-voted stations from across the globe',
+    label: 'Country',
+    title: 'Country Charts',
+    subtitle: 'Top music & stations from around the globe',
     icon: Icons.public_rounded,
+  ),
+  stations(
+    label: 'Live Radio',
+    title: 'Live Broadcast Radio',
+    subtitle: 'Optional live FM & internet stations worldwide',
+    icon: Icons.radio_rounded,
   );
 
   const RadioMode({
@@ -50,55 +50,55 @@ enum RadioMode {
   final IconData icon;
 }
 
-/// Curated quick discovery facets for zero-key Radio Browser + unified queries.
+/// Curated quick discovery facets focusing on popular singers and languages.
 abstract final class RadioDiscoveryPresets {
   static const List<String> genres = [
-    'Jazz',
-    'Ambient',
-    'Electronic',
-    'Classical',
-    'Lo-fi',
+    'Bollywood',
+    'Punjabi',
+    'Pop',
+    'Electro',
+    'Hip-Hop',
+    'R&B',
     'Indie',
-    'Rock',
-    'Chillout',
-    'Folk',
-    'World',
+    'Jazz',
   ];
 
   static const List<String> languages = [
-    'English',
     'Hindi',
+    'Punjabi',
+    'English',
     'Spanish',
+    'Korean',
     'French',
     'Japanese',
     'Arabic',
-    'German',
-    'Korean',
-    'Portuguese',
   ];
 
   static const List<String> countries = [
     'India',
     'United States',
     'United Kingdom',
-    'France',
+    'Canada',
     'Japan',
+    'France',
     'Germany',
     'Brazil',
-    'Canada',
-    'Nigeria',
   ];
 
   static const List<String> sampleArtists = [
-    'Clara Vance Quartet',
-    'Kaito Takahashi',
-    'Nora Lind',
-    'Tarik Benali',
-    'Hanna Solberg',
+    'The Weeknd',
+    'Arijit Singh',
+    'Diljit Dosanjh',
+    'Taylor Swift',
+    'SZA',
+    'Dua Lipa',
+    'Billie Eilish',
+    'AP Dhillon',
+    'Bruno Mars',
   ];
 }
 
-/// Generated continuous radio queue + transparent metadata/status summary.
+/// Generated continuous mix + transparent metadata/status summary.
 @immutable
 class GeneratedRadioMix {
   const GeneratedRadioMix({

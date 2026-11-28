@@ -202,7 +202,9 @@ class LocalRecommendationEngine {
 
     final normalizedFilter = genreFilter.trim().toLowerCase();
     final filterActive =
-        normalizedFilter.isNotEmpty && normalizedFilter != 'all';
+        normalizedFilter.isNotEmpty &&
+        normalizedFilter != 'all' &&
+        normalizedFilter != 'global top';
 
     // Deduplicate candidates while keeping strongest playable track objects.
     final deduped = <String, Track>{};
@@ -486,6 +488,13 @@ class LocalRecommendationEngine {
   }
 
   bool _matchesGenre(Track track, String lowerGenre) {
+    if (lowerGenre == 'electro' || lowerGenre == 'electronic') {
+      return _isElectroTrack(track);
+    }
+    if (track.language != null &&
+        track.language!.trim().toLowerCase().contains(lowerGenre)) {
+      return true;
+    }
     return track.genres.any((g) => g.trim().toLowerCase().contains(lowerGenre));
   }
 }

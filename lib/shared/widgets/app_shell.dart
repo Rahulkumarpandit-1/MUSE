@@ -5,6 +5,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/theme/muse_colors.dart';
 import '../../core/theme/muse_spacing.dart';
 import 'glass_container.dart';
+import 'muse_logo.dart';
 import 'player_bar.dart';
 
 /// Navigation destinations shared between mobile bottom nav, tablet rail,
@@ -152,25 +153,7 @@ class _MuseBrandEmblem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        gradient: MuseColors.primaryGradient,
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: MuseColors.primary.withValues(alpha: 0.35),
-            blurRadius: 14,
-          ),
-        ],
-      ),
-      child: Icon(
-        Icons.music_note_rounded,
-        color: MuseColors.background,
-        size: size * 0.55,
-      ),
-    );
+    return MuseLogoMark(size: size);
   }
 }
 

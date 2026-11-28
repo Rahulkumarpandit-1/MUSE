@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -15,6 +18,7 @@ import '../../../shared/widgets/lyrics_sheet.dart';
 import '../../../shared/widgets/media_card.dart';
 import '../../../shared/widgets/muse_artwork.dart';
 import '../../../shared/widgets/section_header.dart';
+import '../../../shared/widgets/track_actions_sheet.dart';
 import '../../../shared/widgets/track_list_tile.dart';
 import '../../albums/presentation/album_detail_sheet.dart';
 import '../../artists/presentation/artist_detail_sheet.dart';
@@ -25,8 +29,6 @@ import '../../library/presentation/library_controller.dart';
 import '../../player/domain/playback_models.dart';
 import '../../player/presentation/player_controller.dart';
 import '../../playlists/presentation/playlist_dialogs.dart';
-import '../../radio/domain/radio_models.dart';
-import '../../radio/presentation/radio_controller.dart';
 import '../../recommendations/recommendations.dart';
 import '../../settings/presentation/api_keys_dialog.dart';
 import '../data/mock_home_data.dart';
@@ -60,25 +62,85 @@ class HomeScreen extends ConsumerWidget {
         globalChartsAsync.value?.electroSongs ?? const <Track>[];
     final isLiveHome = ref.read(homeAutoLoadProvider);
 
-    final filteredTracks = selectedFilter == 'All'
+    final filteredTracks =
+        (selectedFilter == 'All' || selectedFilter == 'Global Top')
         ? MockHomeCatalog.recommendedTracks
         : MockHomeCatalog.recommendedTracks
               .where((t) => t.genre == selectedFilter)
               .toList();
 
-    final filteredMixes = selectedFilter == 'All'
+    final filteredMixes =
+        (selectedFilter == 'All' || selectedFilter == 'Global Top')
         ? MockHomeCatalog.personalizedMixes
         : MockHomeCatalog.personalizedMixes
               .where((m) => m.genre == selectedFilter)
               .toList();
 
-    void playRealTrack(Track track) {
-      final queue = playableLiveTracks.map(PlayableItem.fromTrack).toList();
+    final isTestEnv =
+        !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
+
+    String? artworkForGenre(String genre, int fallbackIndex) {
+      for (final track in liveTracks) {
+        if (track.artworkUrl != null &&
+            track.artworkUrl!.isNotEmpty &&
+            track.genres.any(
+              (g) => g.toLowerCase().contains(genre.toLowerCase()),
+            )) {
+          return track.artworkUrl;
+        }
+      }
+      for (final track in chartTopSongs) {
+        if (track.artworkUrl != null &&
+            track.artworkUrl!.isNotEmpty &&
+            track.genres.any(
+              (g) => g.toLowerCase().contains(genre.toLowerCase()),
+            )) {
+          return track.artworkUrl;
+        }
+      }
+      if (fallbackIndex < liveAlbums.length &&
+          liveAlbums[fallbackIndex].artworkUrl != null) {
+        return liveAlbums[fallbackIndex].artworkUrl;
+      }
+      final tracksWithArt = [
+        ...liveTracks,
+        ...chartTopSongs,
+      ].where((t) => (t.artworkUrl ?? '').isNotEmpty).toList();
+      if (tracksWithArt.isNotEmpty) {
+        return tracksWithArt[fallbackIndex % tracksWithArt.length].artworkUrl;
+      }
+      return null;
+    }
+
+    Future<void> playRealTrack(Track track, {List<Track>? customQueue}) async {
+      final pool = customQueue ?? playableLiveTracks;
+      final queue = pool
+          .where((t) => t.isPlayable)
+          .map(PlayableItem.fromTrack)
+          .toList();
       final item = PlayableItem.fromTrack(track);
       if (!queue.any((q) => q.id == item.id)) {
         queue.insert(0, item);
       }
-      playerNotifier.playItem(item, queue: queue);
+      await playerNotifier.playItem(item, queue: queue);
+      if (context.mounted &&
+          !isTestEnv &&
+          (ref.read(playerProvider).currentItem?.isYouTube ?? false)) {
+        context.push(RoutePaths.nowPlaying);
+      }
+    }
+
+    Future<void> openCuratedPlaylist(MockCollectionItem playlist) async {
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: Colors.transparent,
+        isScrollControlled: true,
+        builder: (sheetCtx) => _CuratedPlaylistSheet(
+          playlist: playlist,
+          artworkUrl: artworkForGenre(playlist.genre, 0),
+          onPlayTracks: (track, all) => playRealTrack(track, customQueue: all),
+        ),
+      );
     }
 
     Future<void> playMockLive(MockTrack track) async {
@@ -219,39 +281,6 @@ class HomeScreen extends ConsumerWidget {
         ..showSnackBar(SnackBar(content: Text('Selected "${item.title}"')));
     }
 
-    String? artworkForGenre(String genre, int fallbackIndex) {
-      for (final track in liveTracks) {
-        if (track.artworkUrl != null &&
-            track.artworkUrl!.isNotEmpty &&
-            track.genres.any(
-              (g) => g.toLowerCase().contains(genre.toLowerCase()),
-            )) {
-          return track.artworkUrl;
-        }
-      }
-      for (final track in chartTopSongs) {
-        if (track.artworkUrl != null &&
-            track.artworkUrl!.isNotEmpty &&
-            track.genres.any(
-              (g) => g.toLowerCase().contains(genre.toLowerCase()),
-            )) {
-          return track.artworkUrl;
-        }
-      }
-      if (fallbackIndex < liveAlbums.length &&
-          liveAlbums[fallbackIndex].artworkUrl != null) {
-        return liveAlbums[fallbackIndex].artworkUrl;
-      }
-      final tracksWithArt = [
-        ...liveTracks,
-        ...chartTopSongs,
-      ].where((t) => (t.artworkUrl ?? '').isNotEmpty).toList();
-      if (tracksWithArt.isNotEmpty) {
-        return tracksWithArt[fallbackIndex % tracksWithArt.length].artworkUrl;
-      }
-      return null;
-    }
-
     final quickPickEntries = playableLiveTracks.isNotEmpty
         ? playableLiveTracks
               .take(6)
@@ -358,6 +387,15 @@ class HomeScreen extends ConsumerWidget {
                         }
                       },
                     ),
+                    if (homeDiscovery.isLoading)
+                      const Padding(
+                        padding: EdgeInsets.only(top: MuseSpacing.sm),
+                        child: LinearProgressIndicator(
+                          minHeight: 2.5,
+                          color: MuseColors.primaryLight,
+                          backgroundColor: Colors.transparent,
+                        ),
+                      ),
                     const SizedBox(height: MuseSpacing.lg),
 
                     if (!config.hasYoutubeKey &&
@@ -394,6 +432,83 @@ class HomeScreen extends ConsumerWidget {
                       activeTrackId: playerState.currentItem?.id ?? '',
                     ),
                     const SizedBox(height: MuseSpacing.xxl),
+
+                    // ── Curated Playlists (Global, Bollywood, Punjabi, English, Electro) ──
+                    MuseSectionHeader(
+                      title: 'Curated Playlists',
+                      subtitle:
+                          'Global hits, Bollywood, Punjabi, English & Electro sets',
+                      actionLabel: selectedFilter == 'All' ? null : 'All',
+                      onAction: selectedFilter == 'All'
+                          ? null
+                          : () => ref.read(homeFilterProvider.notifier).reset(),
+                    ),
+                    const SizedBox(height: MuseSpacing.md),
+                    _StructuredCardGrid(
+                      availableWidth: width - (horizontalPadding * 2),
+                      itemCount: MockHomeCatalog.curatedPlaylists.length,
+                      itemBuilder: (i) {
+                        final playlist = MockHomeCatalog.curatedPlaylists[i];
+                        return _SquareGridCard(
+                          title: playlist.title,
+                          subtitle: playlist.subtitle,
+                          accentColor: playlist.coverColor,
+                          imageUrl: artworkForGenre(playlist.genre, i),
+                          fallbackIcon: playlist.coverIcon,
+                          badgeLabel: playlist.badgeText,
+                          onTap: () => openCuratedPlaylist(playlist),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: MuseSpacing.xxl),
+
+                    if (chartTopSongs.isNotEmpty) ...[
+                      MuseSectionHeader(
+                        title: 'Global Top Songs',
+                        subtitle: 'Most played songs across global charts',
+                        actionLabel: 'Play All',
+                        onAction: () {
+                          final q = chartTopSongs
+                              .where((t) => t.isPlayable)
+                              .map(PlayableItem.fromTrack)
+                              .toList();
+                          if (q.isNotEmpty) {
+                            playerNotifier.playQueue(q);
+                          }
+                        },
+                      ),
+                      const SizedBox(height: MuseSpacing.md),
+                      _LiveTracksSection(
+                        tracks: chartTopSongs.take(6).toList(),
+                        isWide: isWide,
+                        playerState: playerState,
+                        downloadedIds: {
+                          for (final r in dlState.records) r.trackId,
+                        },
+                        progressByTrackId: dlState.progressByTrackId,
+                        onDownload: (track) =>
+                            triggerTrackDownload(context, ref, track),
+                        onTap: (track) =>
+                            playRealTrack(track, customQueue: chartTopSongs),
+                        onToggleLike: playerNotifier.toggleLikeTrack,
+                        onAddToPlaylist: (track) =>
+                            showAddToPlaylistSheet(context, track),
+                        onViewLyrics: (track) => showMuseLyricsSheet(
+                          context,
+                          title: track.title,
+                          artist: track.artistName,
+                          album: track.albumTitle,
+                          duration: track.duration,
+                        ),
+                        onMoreActions: (track) => showTrackActionsSheet(
+                          context,
+                          ref,
+                          track: track,
+                          queueContext: chartTopSongs,
+                        ),
+                      ),
+                      const SizedBox(height: MuseSpacing.xxl),
+                    ],
 
                     // ── Recently Played (Clean Grid) ───────
                     MuseSectionHeader(
@@ -528,9 +643,9 @@ class HomeScreen extends ConsumerWidget {
                       title: 'Recommended Tracks',
                       subtitle: recommendations.rankedTracks.isNotEmpty
                           ? (recommendations.profile.hasSignals
-                                ? 'Tuned to ${recommendations.profile.topGenres.isNotEmpty ? recommendations.profile.topGenres.join(", ") : "your library"} · Autoplay Ready'
+                                ? 'Tuned to ${recommendations.profile.topGenres.isNotEmpty ? recommendations.profile.topGenres.join(", ") : "your library"}'
                                 : 'Popular picks, Electro & fresh discoveries')
-                          : 'Global Pop, Electro & R&B highlights',
+                          : 'Global Pop, Bollywood, Punjabi & Electro highlights',
                       actionLabel: selectedFilter == 'All'
                           ? 'Search'
                           : 'Show all',
@@ -557,17 +672,12 @@ class HomeScreen extends ConsumerWidget {
                         progressByTrackId: dlState.progressByTrackId,
                         onDownload: (track) =>
                             triggerTrackDownload(context, ref, track),
-                        onTap: (track) {
-                          final queue = recommendations.rankedTracks
+                        onTap: (track) => playRealTrack(
+                          track,
+                          customQueue: recommendations.rankedTracks
                               .map((r) => r.track)
-                              .where((t) => t.isPlayable)
-                              .map(PlayableItem.fromTrack)
-                              .toList();
-                          playerNotifier.playItem(
-                            PlayableItem.fromTrack(track),
-                            queue: queue,
-                          );
-                        },
+                              .toList(),
+                        ),
                         onToggleLike: playerNotifier.toggleLikeTrack,
                         onAddToPlaylist: (track) =>
                             showAddToPlaylistSheet(context, track),
@@ -577,6 +687,14 @@ class HomeScreen extends ConsumerWidget {
                           artist: track.artistName,
                           album: track.albumTitle,
                           duration: track.duration,
+                        ),
+                        onMoreActions: (track) => showTrackActionsSheet(
+                          context,
+                          ref,
+                          track: track,
+                          queueContext: recommendations.rankedTracks
+                              .map((r) => r.track)
+                              .toList(),
                         ),
                       )
                     else
@@ -599,6 +717,15 @@ class HomeScreen extends ConsumerWidget {
                           album: track.album,
                           duration: track.duration,
                           localFilePath: track.localFilePath,
+                        ),
+                        onMoreActions: (track) => showTrackActionsSheet(
+                          context,
+                          ref,
+                          track: PlayableItem.fromMockTrack(track).toTrack(),
+                          queueContext: [
+                            for (final t in filteredTracks)
+                              PlayableItem.fromMockTrack(t).toTrack(),
+                          ],
                         ),
                       ),
                     const SizedBox(height: MuseSpacing.xxl),
@@ -715,33 +842,20 @@ class HomeScreen extends ConsumerWidget {
 
                     // ── Genre Collections ──────────────────
                     const MuseSectionHeader(
-                      title: 'Genre Collections',
-                      subtitle: 'Tap a mood to tune Home recommendations',
+                      title: 'Browse Categories',
+                      subtitle:
+                          'Bollywood, Punjabi, English, Electro & Global charts',
                     ),
                     const SizedBox(height: MuseSpacing.md),
                     _GenreCollectionsGrid(
                       availableWidth: width - (horizontalPadding * 2),
                       selectedFilter: selectedFilter,
                       onSelectGenre: (genreName) {
-                        if (MockHomeCatalog.discoveryFilters.contains(
-                          genreName,
-                        )) {
+                        ref.read(homeFilterProvider.notifier).select(genreName);
+                        if (isLiveHome) {
                           ref
-                              .read(homeFilterProvider.notifier)
-                              .select(genreName);
-                          if (isLiveHome) {
-                            ref
-                                .read(homeDiscoveryProvider.notifier)
-                                .loadForFilter(genreName);
-                          }
-                        } else {
-                          ref
-                              .read(radioControllerProvider.notifier)
-                              .loadFacetMix(
-                                mode: RadioMode.genre,
-                                facet: genreName,
-                              );
-                          context.go(RoutePaths.radio);
+                              .read(homeDiscoveryProvider.notifier)
+                              .loadForFilter(genreName);
                         }
                       },
                     ),
@@ -1270,6 +1384,7 @@ class _LiveTracksSection extends StatelessWidget {
     required this.onAddToPlaylist,
     required this.onViewLyrics,
     required this.onDownload,
+    required this.onMoreActions,
     this.downloadedIds = const {},
     this.progressByTrackId = const {},
     this.reasonsByTrackId = const {},
@@ -1283,6 +1398,7 @@ class _LiveTracksSection extends StatelessWidget {
   final ValueChanged<Track> onAddToPlaylist;
   final ValueChanged<Track> onViewLyrics;
   final ValueChanged<Track> onDownload;
+  final ValueChanged<Track> onMoreActions;
   final Set<String> downloadedIds;
   final Map<String, double> progressByTrackId;
   final Map<String, String> reasonsByTrackId;
@@ -1297,10 +1413,8 @@ class _LiveTracksSection extends StatelessWidget {
         final primary = track.primarySource;
         final accentColor =
             primary?.providerType.accentColor ?? MuseColors.primary;
-        final sourceLabel = primary == null
+        final sourceLabel = primary == null || primary.isPreviewClip
             ? ''
-            : primary.isPreviewClip
-            ? 'Preview'
             : primary.providerType.uiLabel;
         final reason = reasonsByTrackId[track.id];
         final extraSuffix = reason != null && reason.isNotEmpty
@@ -1326,6 +1440,7 @@ class _LiveTracksSection extends StatelessWidget {
           onToggleLike: () => onToggleLike(track),
           onAddToPlaylist: () => onAddToPlaylist(track),
           onViewLyrics: () => onViewLyrics(track),
+          onMoreActions: () => onMoreActions(track),
         );
       },
     );
@@ -1341,6 +1456,7 @@ class _RecommendedTracksSection extends StatelessWidget {
     required this.onToggleLike,
     required this.onAddToPlaylist,
     required this.onViewLyrics,
+    required this.onMoreActions,
   });
 
   final List<MockTrack> tracks;
@@ -1350,6 +1466,7 @@ class _RecommendedTracksSection extends StatelessWidget {
   final ValueChanged<MockTrack> onToggleLike;
   final ValueChanged<MockTrack> onAddToPlaylist;
   final ValueChanged<MockTrack> onViewLyrics;
+  final ValueChanged<MockTrack> onMoreActions;
 
   @override
   Widget build(BuildContext context) {
@@ -1366,7 +1483,7 @@ class _RecommendedTracksSection extends StatelessWidget {
       subtitle: '${track.artist} · ${track.genre}',
       accentColor: track.coverColor,
       fallbackIcon: track.coverIcon,
-      sourceLabel: track.source.label,
+      sourceLabel: '',
       sourceColor: track.source.accentColor,
       isPlayable: track.source.isPlayable,
       isActive: playerState.currentItem?.id == track.id,
@@ -1377,6 +1494,7 @@ class _RecommendedTracksSection extends StatelessWidget {
       onToggleLike: () => onToggleLike(track),
       onAddToPlaylist: () => onAddToPlaylist(track),
       onViewLyrics: () => onViewLyrics(track),
+      onMoreActions: () => onMoreActions(track),
     );
   }
 }
@@ -1653,6 +1771,203 @@ class _YouTubeWarningBanner extends StatelessWidget {
           TextButton(onPressed: onFix, child: const Text('Fix Key')),
         ],
       ),
+    );
+  }
+}
+
+// ── Curated Playlist Sheet ─────────────────────────────────────────────
+
+class _CuratedPlaylistSheet extends ConsumerStatefulWidget {
+  const _CuratedPlaylistSheet({
+    required this.playlist,
+    required this.artworkUrl,
+    required this.onPlayTracks,
+  });
+
+  final MockCollectionItem playlist;
+  final String? artworkUrl;
+  final Future<void> Function(Track track, List<Track> allTracks) onPlayTracks;
+
+  @override
+  ConsumerState<_CuratedPlaylistSheet> createState() =>
+      _CuratedPlaylistSheetState();
+}
+
+class _CuratedPlaylistSheetState extends ConsumerState<_CuratedPlaylistSheet> {
+  late final Future<List<Track>> _tracksFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _tracksFuture = ref
+        .read(homeDiscoveryProvider.notifier)
+        .loadPlaylistTracks(
+          query: widget.playlist.searchQuery ?? widget.playlist.title,
+          genre: widget.playlist.genre,
+        );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    final playerState = ref.watch(playerProvider);
+    final playerNotifier = ref.read(playerProvider.notifier);
+    final dlState = ref.watch(downloadControllerProvider);
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.78,
+      minChildSize: 0.5,
+      maxChildSize: 0.94,
+      expand: false,
+      builder: (_, scrollController) {
+        return GlassContainer(
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(MuseSpacing.radiusXl),
+          ),
+          blurSigma: 24,
+          fillAlpha: 0.9,
+          padding: const EdgeInsets.fromLTRB(
+            MuseSpacing.lg,
+            MuseSpacing.md,
+            MuseSpacing.lg,
+            MuseSpacing.lg,
+          ),
+          child: FutureBuilder<List<Track>>(
+            future: _tracksFuture,
+            builder: (context, snapshot) {
+              final tracks = snapshot.data ?? const <Track>[];
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.24),
+                        borderRadius: MuseSpacing.borderRadiusRound,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: MuseSpacing.lg),
+                  Row(
+                    children: [
+                      MuseArtwork(
+                        size: 74,
+                        accentColor: widget.playlist.coverColor,
+                        imageUrl: widget.artworkUrl,
+                        fallbackIcon: widget.playlist.coverIcon,
+                        borderRadius: MuseSpacing.borderRadiusMd,
+                      ),
+                      const SizedBox(width: MuseSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              widget.playlist.title,
+                              style: textTheme.headlineSmall,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              widget.playlist.subtitle,
+                              style: textTheme.bodySmall,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (tracks.isNotEmpty) ...[
+                              const SizedBox(height: MuseSpacing.sm),
+                              ElevatedButton.icon(
+                                onPressed: () {
+                                  Navigator.of(context).pop();
+                                  widget.onPlayTracks(tracks.first, tracks);
+                                },
+                                icon: const Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 18,
+                                ),
+                                label: Text('Play All (${tracks.length})'),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: MuseSpacing.lg),
+                  const Divider(height: 1),
+                  const SizedBox(height: MuseSpacing.sm),
+                  if (snapshot.connectionState == ConnectionState.waiting)
+                    const Expanded(
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (tracks.isEmpty)
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          'No playable tracks available right now.',
+                          style: textTheme.bodyMedium,
+                        ),
+                      ),
+                    )
+                  else
+                    Expanded(
+                      child: ListView.separated(
+                        controller: scrollController,
+                        itemCount: tracks.length,
+                        separatorBuilder: (_, _) =>
+                            const SizedBox(height: MuseSpacing.sm),
+                        itemBuilder: (_, i) {
+                          final track = tracks[i];
+                          return MuseTrackTile(
+                            title: track.title,
+                            subtitle: track.artistName,
+                            accentColor: widget.playlist.coverColor,
+                            sourceLabel: '',
+                            sourceColor: widget.playlist.coverColor,
+                            imageUrl: track.artworkUrl,
+                            duration: track.duration,
+                            isPlayable: track.isPlayable,
+                            isActive: playerState.currentItem?.id == track.id,
+                            isPlaying: playerState.isPlaying,
+                            isLiked: playerState.isLiked(track.id),
+                            isDownloaded: dlState.isDownloaded(track.id),
+                            downloadProgress: dlState.progressFor(track.id),
+                            onDownload: () =>
+                                triggerTrackDownload(context, ref, track),
+                            onTap: () {
+                              Navigator.of(context).pop();
+                              widget.onPlayTracks(track, tracks);
+                            },
+                            onToggleLike: () =>
+                                playerNotifier.toggleLikeTrack(track),
+                            onAddToPlaylist: () =>
+                                showAddToPlaylistSheet(context, track),
+                            onViewLyrics: () => showMuseLyricsSheet(
+                              context,
+                              title: track.title,
+                              artist: track.artistName,
+                              album: track.albumTitle,
+                              duration: track.duration,
+                            ),
+                            onMoreActions: () => showTrackActionsSheet(
+                              context,
+                              ref,
+                              track: track,
+                              queueContext: tracks,
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }

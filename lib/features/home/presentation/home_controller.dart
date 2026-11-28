@@ -153,9 +153,18 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
         httpClient: ref.read(museHttpClientProvider),
         apiKey: config.youtubeApiKey,
       );
-      final q = filter == 'All'
-          ? 'Top English Pop R&B songs official audio'
-          : 'Best $filter songs official audio';
+      final q = switch (filter) {
+        'All' => 'Top English Pop R&B songs official audio',
+        'Global Top' => 'Global Top 50 billboard hit songs official audio',
+        'Bollywood' =>
+          'Latest Bollywood Hindi hit songs Arijit Singh Pritam official audio',
+        'Punjabi' =>
+          'Top Punjabi hit songs Diljit Dosanjh AP Dhillon Karan Aujla official audio',
+        'English' => 'Top English Pop R&B hit songs official audio',
+        'Electro' ||
+        'Electronic' => 'Best Electro EDM synth dance songs official audio',
+        _ => 'Best $filter songs official audio',
+      };
       final outcome = await yt.search(
         SearchQuery(
           text: q,
@@ -219,6 +228,52 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
         ref.read(homeAutoLoadProvider)) {
       await _writeCachedHome(filter, nextState);
     }
+  }
+
+  Future<List<Track>> loadPlaylistTracks({
+    required String query,
+    required String genre,
+  }) async {
+    final config = ref.read(museConfigProvider).value ?? const MuseConfig();
+    if (config.hasYoutubeKey) {
+      try {
+        final yt = YouTubeProvider(
+          httpClient: ref.read(museHttpClientProvider),
+          apiKey: config.youtubeApiKey,
+        );
+        final out = await yt.search(
+          SearchQuery(
+            text: query,
+            entityType: SearchEntityType.tracks,
+            limitPerProvider: 12,
+          ),
+        );
+        final tracks = _annotateGenres(out.tracks, activeFilter: genre);
+        if (tracks.isNotEmpty) return tracks;
+      } catch (_) {}
+    }
+
+    // Keyless regional / chart fallback so curated playlists always populate.
+    final itunes = ITunesProvider(httpClient: ref.read(museHttpClientProvider));
+    if (genre == 'Global Top') {
+      return itunes
+          .fetchRssTopSongs(limit: 15)
+          .catchError((_) => const <Track>[]);
+    }
+    final outcome = await itunes
+        .search(
+          SearchQuery(
+            text: query.replaceAll('official audio', '').trim(),
+            entityType: SearchEntityType.tracks,
+            limitPerProvider: 12,
+          ),
+        )
+        .catchError(
+          (_) => const ProviderSearchOutcome(
+            providerType: MusicProviderType.itunes,
+          ),
+        );
+    return outcome.tracks;
   }
 
   List<Track> _annotateGenres(
