@@ -42,6 +42,6 @@ abstract final class RoutePaths {
 /// App-wide string constants.
 abstract final class AppStrings {
   static const String appName = 'MUSE';
-  static const String appVersion = '0.9.0';
+  static const String appVersion = '1.0.0';
   static const String appTagline = 'Personalized Songs, Mixes & Live Radio';
 }

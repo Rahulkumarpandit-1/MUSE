@@ -8,6 +8,8 @@ import '../../../core/theme/muse_spacing.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/glass_container.dart';
 import '../../../shared/widgets/source_badge.dart';
+import '../../sync/presentation/sync_controller.dart';
+import '../../sync/presentation/sync_dialog.dart';
 import 'api_keys_dialog.dart';
 
 /// Settings screen showing active music integrations, API key management,
@@ -25,6 +27,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final textTheme = Theme.of(context).textTheme;
     final config = ref.watch(museConfigProvider).value ?? const MuseConfig();
     final localCount = ref.watch(localLibraryProvider).value?.length ?? 0;
+    final syncState = ref.watch(syncControllerProvider);
 
     return Scaffold(
       backgroundColor: MuseColors.background,
@@ -114,10 +117,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             ),
             const SizedBox(height: MuseSpacing.xl),
-            const _SettingsGroup(
+            _SettingsGroup(
               title: 'Playback & Personal Library',
               children: [
-                _SettingsRow(
+                const _SettingsRow(
                   icon: Icons.audiotrack_rounded,
                   title: 'Hybrid Audio Engine',
                   subtitle:
@@ -125,7 +128,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   badgeLabel: 'Active',
                   badgeColor: MuseColors.success,
                 ),
-                _SettingsRow(
+                const _SettingsRow(
                   icon: Icons.storage_rounded,
                   title: 'SQLite Personal Library & History',
                   subtitle:
@@ -133,7 +136,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   badgeLabel: 'Active',
                   badgeColor: MuseColors.success,
                 ),
-                _SettingsRow(
+                const _SettingsRow(
                   icon: Icons.radio_rounded,
                   title: 'Radio & Discovery Engine',
                   subtitle:
@@ -141,7 +144,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   badgeLabel: 'Active',
                   badgeColor: MuseColors.success,
                 ),
-                _SettingsRow(
+                const _SettingsRow(
                   icon: Icons.auto_awesome_outlined,
                   title: 'Local Recommendation Engine',
                   subtitle:
@@ -149,7 +152,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   badgeLabel: 'Active',
                   badgeColor: MuseColors.success,
                 ),
-                _SettingsRow(
+                const _SettingsRow(
                   icon: Icons.download_for_offline_outlined,
                   title: 'Offline Downloads & Cache',
                   subtitle:
@@ -159,11 +162,71 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
                 _SettingsRow(
                   icon: Icons.cloud_sync_outlined,
-                  title: 'Supabase Cloud Sync (Optional)',
-                  subtitle:
-                      'Sync library & playlists between Android & Windows',
-                  badgeLabel: 'Phase 10',
-                  badgeColor: MuseColors.tertiary,
+                  title: 'Cloud Sync & Backup',
+                  subtitle: syncState.isAuthenticated
+                      ? 'Connected · ${syncState.email ?? "Anonymous"}'
+                      : config.hasSupabaseConfig
+                      ? 'Configured — tap to sign in and sync'
+                      : 'Sync library across devices via Supabase',
+                  badgeLabel: syncState.isAuthenticated
+                      ? 'Connected'
+                      : config.hasSupabaseConfig
+                      ? 'Sign In'
+                      : 'Setup',
+                  badgeColor: syncState.isAuthenticated
+                      ? MuseColors.success
+                      : config.hasSupabaseConfig
+                      ? MuseColors.warning
+                      : MuseColors.tertiary,
+                  onTap: () => showSyncDialog(context, ref),
+                ),
+              ],
+            ),
+            const SizedBox(height: MuseSpacing.xl),
+            _SettingsGroup(
+              title: 'Library Backup',
+              children: [
+                _SettingsRow(
+                  icon: Icons.file_download_outlined,
+                  title: 'Export Library Backup',
+                  subtitle: 'Save your entire library as a JSON file',
+                  badgeLabel: 'Local',
+                  badgeColor: MuseColors.secondary,
+                  onTap: () async {
+                    final path = await ref
+                        .read(syncControllerProvider.notifier)
+                        .exportToFile();
+                    if (path != null && context.mounted) {
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(content: Text('Backup saved: $path')),
+                        );
+                    }
+                  },
+                ),
+                _SettingsRow(
+                  icon: Icons.file_upload_outlined,
+                  title: 'Import Library Backup',
+                  subtitle: 'Restore from a previously exported JSON file',
+                  badgeLabel: 'Local',
+                  badgeColor: MuseColors.secondary,
+                  onTap: () async {
+                    final rows = await ref
+                        .read(syncControllerProvider.notifier)
+                        .importFromFile();
+                    if (rows != null && context.mounted) {
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Imported $rows row(s). Library refreshed.',
+                            ),
+                          ),
+                        );
+                    }
+                  },
                 ),
               ],
             ),
@@ -175,7 +238,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   icon: Icons.info_outline_rounded,
                   title: '${AppStrings.appName} v${AppStrings.appVersion}',
                   subtitle:
-                      'Phase 9 — Artist profiles, Electro recommendations, offline downloads & glass UI',
+                      'Phase 10 — Cloud sync, library backup & final optimization',
                   badgeLabel: 'Active',
                   badgeColor: MuseColors.success,
                 ),

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:sqflite/sqflite.dart';
 
 import '../../../core/storage/muse_database.dart';
+import '../../sync/data/library_serializer.dart';
 import '../../../data/models/album.dart';
 import '../../../data/models/artist.dart';
 import '../../../data/models/music_source.dart';
@@ -815,6 +816,20 @@ class LibraryRepository {
     );
     if (rows.isEmpty) return null;
     return rows.first['pref_value'] as String?;
+  }
+
+  // ── Export / Import (Cloud Sync & Local Backup) ─────────────────────
+
+  /// Serializes all library tables into a JSON-safe map for backup.
+  Future<Map<String, dynamic>> exportAllData() async {
+    final museDb = await _getDb();
+    return LibrarySerializer.exportDatabase(museDb);
+  }
+
+  /// Replaces the entire local library with data from a backup map.
+  Future<ImportResult> importAllData(Map<String, dynamic> data) async {
+    final museDb = await _getDb();
+    return LibrarySerializer.importDatabase(museDb, data);
   }
 
   // ── Snapshot ───────────────────────────────────────────────────────────

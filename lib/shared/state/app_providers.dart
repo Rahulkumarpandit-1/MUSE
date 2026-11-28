@@ -33,12 +33,16 @@ class MuseConfigNotifier extends AsyncNotifier<MuseConfig> {
   Future<void> saveLocalKeys({
     required String jamendoClientId,
     required String youtubeApiKey,
+    String? supabaseUrl,
+    String? supabaseAnonKey,
   }) async {
     await ref
         .read(museConfigStoreProvider)
         .saveLocalKeys(
           jamendoClientId: jamendoClientId,
           youtubeApiKey: youtubeApiKey,
+          supabaseUrl: supabaseUrl,
+          supabaseAnonKey: supabaseAnonKey,
         );
     state = AsyncData(await ref.read(museConfigStoreProvider).load());
   }

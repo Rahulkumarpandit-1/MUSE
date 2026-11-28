@@ -4,7 +4,7 @@ A personal music streaming and discovery application built with Flutter,
 inspired by modern music players but with its own identity and a focus
 on intelligent discovery and personalized listening.
 
-> **Status: Phase 9 — Personalized Recommendations, Artist Profiles, Offline Downloads & Glass UI** ✅
+> **Status: Phase 10 — Cloud Sync, Library Backup & Final Optimization** ✅
 
 ---
 
@@ -34,7 +34,7 @@ on intelligent discovery and personalized listening.
 | Local audio tags  | `file_picker` + `audio_metadata_reader` + `path` |
 | Settings storage  | `shared_preferences` (search history, config & local index) |
 | Local persistence | `sqflite` (Android) + `sqflite_common_ffi` (Windows/desktop) + `path_provider` |
-| Cloud sync        | Supabase (optional, planned — Phase 9) |
+| Cloud sync        | Supabase REST API (optional — Phase 10, zero added deps) |
 
 ## Project Architecture
 
@@ -78,13 +78,15 @@ lib/
 │   │   ├── domain/              # PlayableItem, PlayerState, MuseRepeatMode
 │   │   └── presentation/        # PlayerNotifier, NowPlayingScreen & Queue sheet
 │   ├── playlists/presentation/  # Playlist dialogs, add-to-playlist sheet & PlaylistDetailScreen
-│   ├── artists/presentation/    # Artist detail sheet & follow actions
-│   ├── albums/presentation/     # Album detail sheet & save actions
+│   ├── artists/presentation/    # Full artist profiles, discography & stations
+│   ├── albums/presentation/     # Album detail sheet & full tracklist playback
+│   ├── downloads/               # Offline CC/direct-audio downloads & viewer
 │   ├── recommendations/
 │   │   ├── data/                # LocalRecommendationEngine (zero-cost content scoring)
 │   │   ├── domain/              # UserTasteProfile, RecommendedTrack, RecommendationMix
 │   │   └── presentation/        # Reactive recommendationsProvider & Riverpod integration
-│   └── settings/presentation/   # Settings screen & API key configuration
+│   ├── sync/                    # Optional Supabase REST cloud sync & JSON library backup
+│   └── settings/presentation/   # Settings screen, API key & cloud sync configuration
 ├── data/
 │   ├── models/                  # Track, Artist, Album, RadioStation, Lyrics, SearchQuery
 │   ├── repositories/            # UnifiedSearchRepository & LyricsRepository
@@ -131,6 +133,26 @@ flutter run -d android --dart-define=YOUTUBE_API_KEY=your_key --dart-define=JAME
 flutter run -d windows
 ```
 
+### Optional Cloud Sync (Supabase SQL Setup)
+
+In **Settings → Cloud Sync & Backup**, you can also copy the SQL schema in one click or run it in your Supabase SQL Editor:
+
+```sql
+CREATE TABLE IF NOT EXISTS library_backups (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE NOT NULL,
+  backup_data jsonb NOT NULL,
+  backup_version text NOT NULL DEFAULT '1',
+  device_name text DEFAULT 'MUSE',
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+ALTER TABLE library_backups ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Users manage own backups" ON library_backups
+  FOR ALL USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+```
+
 ### Analysis, Formatting & Tests
 
 ```bash
@@ -152,7 +174,7 @@ flutter test
 | 7     | Radio & discovery | ✅ Complete |
 | 8     | Local recommendation engine + Electro & habit discovery | ✅ Complete |
 | 9     | Obsidian Glass UI, Artist profiles, Infinite Queue & Offline Downloads | ✅ Complete |
-| 10    | Optional Supabase cloud sync, testing & final optimization | 🔲 Next |
+| 10    | Supabase cloud sync, library backup & final optimization | ✅ Complete |
 
 ## Design System
 
