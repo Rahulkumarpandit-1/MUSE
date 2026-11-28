@@ -1035,5 +1035,70 @@ void main() {
         expect(tracks.take(3).map((t) => t.artistName).toSet().length, 3);
       },
     );
+
+    test(
+      'YouTubeProvider falls back cleanly on HTTP 403/429 and filters reaction/clip spam',
+      () async {
+        expect(
+          YouTubeStreamResolver.isNonSongOrClipSpam(
+            'WAIT, DO YOU THINK BILLIE EILISH?',
+            'Hoover Reaction',
+            duration: const Duration(minutes: 2),
+          ),
+          isTrue,
+        );
+        expect(
+          YouTubeStreamResolver.isNonSongOrClipSpam(
+            'Quick teaser',
+            'Singer',
+            duration: const Duration(seconds: 28),
+          ),
+          isTrue,
+        );
+        expect(
+          YouTubeStreamResolver.isNonSongOrClipSpam(
+            'Sabrina Carpenter - Espresso',
+            'Sabrina Carpenter',
+            duration: const Duration(minutes: 2, seconds: 56),
+          ),
+          isFalse,
+        );
+
+        final mockClient = MockClient(
+          (_) async => http.Response('Forbidden', 403),
+        );
+        final yt = YouTubeProvider(
+          httpClient: MuseHttpClient(client: mockClient),
+          apiKey: 'bad_key_1,bad_key_2',
+          fallbackSearch: (query, limit) async => [
+            const FallbackYouTubeVideo(
+              videoId: 'v_good',
+              title: 'The Weeknd - Blinding Lights',
+              author: 'The Weeknd',
+              channelId: 'ch1',
+              thumbnailUrl: 'https://img.youtube.com/vi/v_good/mqdefault.jpg',
+              duration: Duration(minutes: 3, seconds: 20),
+            ),
+            const FallbackYouTubeVideo(
+              videoId: 'v_react',
+              title: 'WAIT, DO YOU THINK BILLIE EILISH?',
+              author: 'Hoover Reaction',
+              channelId: 'ch2',
+              thumbnailUrl: 'https://img.youtube.com/vi/v_react/mqdefault.jpg',
+              duration: Duration(minutes: 4),
+            ),
+          ],
+        );
+
+        final outcome = await yt.search(
+          const SearchQuery(
+            text: 'Global Top',
+            entityType: SearchEntityType.tracks,
+          ),
+        );
+        expect(outcome.tracks.length, 1);
+        expect(outcome.tracks.first.title, 'Blinding Lights');
+      },
+    );
   });
 }

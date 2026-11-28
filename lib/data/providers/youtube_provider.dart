@@ -117,13 +117,28 @@ class YouTubeProvider implements SearchableMusicProvider {
         query.entityType == SearchEntityType.all ||
         query.entityType == SearchEntityType.artists;
 
-    if (!isConfigured || (!wantsTracks && !wantsArtists) || query.isEmpty) {
-      return ProviderSearchOutcome(providerType: providerType);
-    }
-
     final includeFallback =
         fallbackSearch != null ||
         (!kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST'));
+
+    if (!isConfigured || (!wantsTracks && !wantsArtists) || query.isEmpty) {
+      if (includeFallback && (wantsTracks || wantsArtists) && !query.isEmpty) {
+        final searchTerm = _normalizeSongSearchQuery(
+          query.text,
+          query.entityType,
+          allowLongMixes: includeMixes,
+        );
+        return _runZeroQuotaFallback(
+          searchTerm: searchTerm,
+          limit: query.limitPerProvider.clamp(1, 20),
+          wantsTracks: wantsTracks,
+          wantsArtists: wantsArtists,
+          includeMixes: includeMixes,
+          stopwatch: Stopwatch()..start(),
+        );
+      }
+      return ProviderSearchOutcome(providerType: providerType);
+    }
 
     final stopwatch = Stopwatch()..start();
     final searchTerm = _normalizeSongSearchQuery(
@@ -178,8 +193,11 @@ class YouTubeProvider implements SearchableMusicProvider {
           final msg =
               (err['message'] as String?) ??
               'YouTube Data API returned an error.';
-          if (msg.toLowerCase().contains('quota') ||
-              msg.toLowerCase().contains('rate limit')) {
+          final lowerMsg = msg.toLowerCase();
+          if (lowerMsg.contains('quota') ||
+              lowerMsg.contains('rate limit') ||
+              lowerMsg.contains('key') ||
+              lowerMsg.contains('exceeded')) {
             _markKeyRateLimited(candidateKey);
             lastRateLimit = RateLimitFailure(message: msg);
             continue;
@@ -195,6 +213,16 @@ class YouTubeProvider implements SearchableMusicProvider {
           e.retryAfter ?? const Duration(minutes: 20),
         );
         lastRateLimit = e;
+      } on AppFailure catch (e) {
+        final lowerMsg = e.message.toLowerCase();
+        if (lowerMsg.contains('403') ||
+            lowerMsg.contains('400') ||
+            lowerMsg.contains('quota') ||
+            lowerMsg.contains('exceeded') ||
+            lowerMsg.contains('key')) {
+          _markKeyRateLimited(candidateKey);
+        }
+        if (!includeFallback) rethrow;
       }
     }
 
@@ -236,13 +264,17 @@ class YouTubeProvider implements SearchableMusicProvider {
         (snippet['title'] as String?)?.trim() ?? '',
       );
       if (videoId.isEmpty || rawTitle.isEmpty) continue;
-      if (!includeMixes && isCompilationTitle(rawTitle)) {
-        continue;
-      }
-
       final rawChannel = _decodeHtmlEntities(
         (snippet['channelTitle'] as String?)?.trim() ?? 'Music Artist',
       );
+      if (!includeMixes &&
+          YouTubeStreamResolver.isNonSongOrClipSpam(
+            rawTitle,
+            rawChannel,
+            allowLongMixes: false,
+          )) {
+        continue;
+      }
       final channelLower = rawChannel.toLowerCase();
       if (channelLower.contains('- topic') ||
           rawTitle.toLowerCase().contains('official audio') ||
@@ -363,17 +395,25 @@ class YouTubeProvider implements SearchableMusicProvider {
     required bool includeMixes,
     required Stopwatch stopwatch,
   }) async {
-    final searcher = fallbackSearch ?? _sharedFallbackResolver.searchVideos;
-    final raw = await searcher(searchTerm, limit);
+    final raw = fallbackSearch != null
+        ? await fallbackSearch!(searchTerm, limit)
+        : await _sharedFallbackResolver.searchVideos(
+            searchTerm,
+            limit: limit,
+            allowLongMixes: includeMixes,
+          );
     final tracks = <Track>[];
     final artistsByKey = <String, Artist>{};
 
     for (final item in raw) {
       if (item.videoId.isEmpty || item.title.isEmpty) continue;
-      if (!includeMixes && isCompilationTitle(item.title)) continue;
       if (!includeMixes &&
-          item.duration != null &&
-          item.duration! > const Duration(minutes: 10)) {
+          YouTubeStreamResolver.isNonSongOrClipSpam(
+            item.title,
+            item.author,
+            duration: item.duration,
+            allowLongMixes: false,
+          )) {
         continue;
       }
       final channelTitle = _cleanChannelTitle(item.author);

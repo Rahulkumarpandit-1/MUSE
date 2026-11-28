@@ -152,7 +152,8 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
     );
 
     final config = ref.read(museConfigProvider).value ?? const MuseConfig();
-    if (!config.hasYoutubeKey) {
+    final isLiveAuto = ref.read(homeAutoLoadProvider);
+    if (!config.hasYoutubeKey && !isLiveAuto) {
       if (_disposed || requestId != _seq) return;
       state = const HomeDiscoveryState(isLoading: false);
       return;
@@ -169,7 +170,6 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
         httpClient: ref.read(museHttpClientProvider),
         apiKey: config.youtubeApiKey,
       );
-      final isLiveAuto = ref.read(homeAutoLoadProvider);
       final variant =
           (isLiveAuto ? DateTime.now().hour : DateTime.now().day) +
           _refreshNonce;
@@ -367,21 +367,26 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
     required String genre,
   }) async {
     final config = ref.read(museConfigProvider).value ?? const MuseConfig();
-    if (config.hasYoutubeKey) {
+    final isLiveAuto = ref.read(homeAutoLoadProvider);
+    if (config.hasYoutubeKey || isLiveAuto) {
       final yt = YouTubeProvider(
         httpClient: ref.read(museHttpClientProvider),
         apiKey: config.youtubeApiKey,
       );
+      final lowerGenre = genre.toLowerCase();
+      final artistFallback = lowerGenre.contains('bollywood')
+          ? 'Arijit Singh Pritam Hindi'
+          : lowerGenre.contains('punjabi')
+          ? 'Diljit Dosanjh Karan Aujla'
+          : lowerGenre.contains('electro')
+          ? 'Alan Walker Calvin Harris'
+          : lowerGenre.contains('hip')
+          ? 'Kendrick Lamar Travis Scott Drake'
+          : 'The Weeknd Dua Lipa SZA';
       for (final attemptQuery in [
         query,
-        '$genre popular singles official audio',
-        '${genre.toLowerCase().contains('bollywood')
-            ? 'Arijit Singh Pritam'
-            : genre.toLowerCase().contains('punjabi')
-            ? 'Diljit Dosanjh Karan Aujla'
-            : genre.toLowerCase().contains('electro')
-            ? 'Alan Walker Calvin Harris'
-            : 'The Weeknd Dua Lipa SZA'} official audio',
+        '$artistFallback songs',
+        '$genre hit songs',
       ]) {
         try {
           final out = await yt.search(
@@ -400,24 +405,32 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
       }
     }
 
-    // Fallback to matching playable tracks already loaded in memory so
-    // playlists never display "No tracks available" when offline/throttled.
+    // Fallback to matching playable tracks already loaded in memory or library
+    // so playlists never display "No tracks available" when offline/throttled.
     final lowerGenre = genre.toLowerCase();
+    final lib =
+        ref.read(libraryControllerProvider).value ?? const LibrarySnapshot();
     final combined = <Track>[
       ...state.liveTracks,
       ...state.interestArtistTracks,
+      ...lib.recentUniqueTracks,
+      ...lib.likedTracks.map((e) => e.track),
     ];
-    final matching = combined
+    final deduped = <String, Track>{};
+    for (final t in combined) {
+      if (t.isPlayable) deduped.putIfAbsent(t.canonicalKey, () => t);
+    }
+    final playable = deduped.values.toList();
+    final matching = playable
         .where(
           (t) =>
-              t.isPlayable &&
-              (lowerGenre.contains('global') ||
-                  t.genres.any((g) => g.toLowerCase().contains(lowerGenre))),
+              lowerGenre.contains('global') ||
+              t.genres.any((g) => g.toLowerCase().contains(lowerGenre)),
         )
         .toList();
     if (matching.isNotEmpty) return matching;
-    if (combined.any((t) => t.isPlayable)) {
-      return combined.where((t) => t.isPlayable).take(12).toList();
+    if (playable.isNotEmpty) {
+      return playable.take(12).toList();
     }
     return const <Track>[];
   }

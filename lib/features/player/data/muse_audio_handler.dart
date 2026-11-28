@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../../data/models/music_source.dart';
-import '../domain/playback_models.dart';
+import '../domain/playback_models.dart' hide PlayerState;
 import 'audio_engine.dart';
 
 /// `audio_service` handler wrapping `just_audio`'s [AudioPlayer].
@@ -47,6 +47,9 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
   };
 
   StreamSubscription<void>? _becomingNoisySub;
+  StreamSubscription<PlaybackEvent>? _playbackEventSub;
+  StreamSubscription<PlayerState>? _playerStateSub;
+  StreamSubscription<Duration?>? _durationSub;
 
   Future<void> _configureAudioSession() async {
     try {
@@ -63,44 +66,53 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
+  void _emitPlaybackState({bool? forcePlaying}) {
+    if (_externalActive) return;
+    final playing = forcePlaying ?? _player.playing;
+    playbackState.add(
+      playbackState.value.copyWith(
+        controls: [
+          MediaControl.skipToPrevious,
+          if (playing) MediaControl.pause else MediaControl.play,
+          MediaControl.skipToNext,
+        ],
+        systemActions: const {
+          MediaAction.seek,
+          MediaAction.seekForward,
+          MediaAction.seekBackward,
+        },
+        androidCompactActionIndices: const [0, 1, 2],
+        processingState: switch (_player.processingState) {
+          ProcessingState.idle => AudioProcessingState.idle,
+          ProcessingState.loading => AudioProcessingState.loading,
+          ProcessingState.buffering => AudioProcessingState.buffering,
+          ProcessingState.ready => AudioProcessingState.ready,
+          ProcessingState.completed => AudioProcessingState.completed,
+        },
+        playing: playing,
+        updatePosition: _player.position,
+        bufferedPosition: _player.bufferedPosition,
+        speed: _player.speed,
+      ),
+    );
+  }
+
   void _pipePlayerEvents() {
-    _player.playbackEventStream.listen(
-      (event) {
-        if (_externalActive) return;
-        final playing = _player.playing;
-        playbackState.add(
-          playbackState.value.copyWith(
-            controls: [
-              MediaControl.skipToPrevious,
-              if (playing) MediaControl.pause else MediaControl.play,
-              MediaControl.skipToNext,
-            ],
-            systemActions: const {
-              MediaAction.seek,
-              MediaAction.seekForward,
-              MediaAction.seekBackward,
-            },
-            androidCompactActionIndices: const [0, 1, 2],
-            processingState: switch (_player.processingState) {
-              ProcessingState.idle => AudioProcessingState.idle,
-              ProcessingState.loading => AudioProcessingState.loading,
-              ProcessingState.buffering => AudioProcessingState.buffering,
-              ProcessingState.ready => AudioProcessingState.ready,
-              ProcessingState.completed => AudioProcessingState.completed,
-            },
-            playing: playing,
-            updatePosition: _player.position,
-            bufferedPosition: _player.bufferedPosition,
-            speed: _player.speed,
-          ),
-        );
-      },
+    _playbackEventSub = _player.playbackEventStream.listen(
+      (_) => _emitPlaybackState(),
       onError: (Object error, StackTrace stackTrace) {
         _errorController.add(_humanizeError(error));
       },
     );
 
-    _player.durationStream.listen((duration) {
+    // just_audio's playbackEventStream applies .distinct() on PlaybackEvent,
+    // which can omit playing true<->false transitions if ExoPlayer metadata
+    // didn't change. Listening to playerStateStream keeps OS notification controls synced.
+    _playerStateSub = _player.playerStateStream.listen((_) {
+      _emitPlaybackState();
+    });
+
+    _durationSub = _player.durationStream.listen((duration) {
       if (_externalActive) return;
       final current = mediaItem.value;
       if (current != null && duration != null) {
@@ -139,7 +151,15 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
           AudioSource.uri(uri, tag: tag, headers: _youtubeStreamHeaders),
         );
       }
-      await _player.play();
+      // just_audio's play() completes only when the track finishes/pauses.
+      // Fire without awaiting completion so PlayerNotifier persists session,
+      // starts history, and notifies AudioService immediately.
+      _emitPlaybackState(forcePlaying: true);
+      unawaited(
+        _player.play().catchError((Object e) {
+          _errorController.add(_humanizeError(e));
+        }),
+      );
     } catch (e) {
       _errorController.add(_humanizeError(e));
       rethrow;
@@ -231,7 +251,12 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
       await onPlayRequested?.call();
       return;
     }
-    await _player.play();
+    _emitPlaybackState(forcePlaying: true);
+    unawaited(
+      _player.play().catchError((Object e) {
+        _errorController.add(_humanizeError(e));
+      }),
+    );
   }
 
   @override
@@ -288,6 +313,9 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
 
   Future<void> disposeHandler() async {
     await _becomingNoisySub?.cancel();
+    await _playbackEventSub?.cancel();
+    await _playerStateSub?.cancel();
+    await _durationSub?.cancel();
     await _player.dispose();
     await _errorController.close();
   }

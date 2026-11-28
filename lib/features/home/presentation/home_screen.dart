@@ -13,6 +13,7 @@ import '../../../core/theme/muse_theme.dart';
 import '../../../data/models/artist.dart';
 import '../../../data/models/music_source.dart';
 import '../../../data/models/track.dart';
+import '../../../data/providers/youtube_stream_resolver.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/glass_container.dart';
 import '../../../shared/widgets/lyrics_sheet.dart';
@@ -136,7 +137,7 @@ class HomeScreen extends ConsumerWidget {
             'edm',
           ].any(meta.contains);
         }
-        if (lowerGenre == 'global' ||
+        if (lowerGenre.contains('global') ||
             lowerGenre == 'pop' ||
             lowerGenre == 'english' ||
             lowerGenre == 'r&b') {
@@ -145,7 +146,8 @@ class HomeScreen extends ConsumerWidget {
                 (g) =>
                     g.toLowerCase().contains('pop') ||
                     g.toLowerCase().contains('r&b') ||
-                    g.toLowerCase().contains('english'),
+                    g.toLowerCase().contains('english') ||
+                    g.toLowerCase().contains('global'),
               );
         }
         return false;
@@ -154,10 +156,16 @@ class HomeScreen extends ConsumerWidget {
       if (matches.isNotEmpty) {
         return matches[fallbackIndex % matches.length].artworkUrl;
       }
-      if (lowerGenre == 'global' &&
+      if (lowerGenre.contains('global') &&
           fallbackIndex < liveAlbums.length &&
           liveAlbums[fallbackIndex].artworkUrl != null) {
         return liveAlbums[fallbackIndex].artworkUrl;
+      }
+      final anyArtwork = candidatePool
+          .where((t) => (t.artworkUrl ?? '').isNotEmpty)
+          .toList();
+      if (anyArtwork.isNotEmpty) {
+        return anyArtwork[fallbackIndex % anyArtwork.length].artworkUrl;
       }
       return null;
     }
@@ -433,16 +441,25 @@ class HomeScreen extends ConsumerWidget {
     final seenPickKeys = <String>{};
     final seenPickArtists = <String>{};
     final allCandidatePicks = <Track>[
-      ...recommendations.rankedTracks.map((r) => r.track),
       ...playableLiveTracks,
+      ...homeDiscovery.interestArtistTracks,
+      ...recommendations.rankedTracks.map((r) => r.track),
       ...chartTopSongs,
       ...chartElectroSongs,
       ...recentRealTracks,
       ...libSnapshot.likedTracks.map((e) => e.track),
     ];
-    // Pass 1: strictly 1 track per singer so Quick Picks stays diverse.
+    // Pass 1: strictly 1 track per singer so Quick Picks stays diverse and
+    // rotates immediately whenever Home live tracks refresh.
     for (final t in allCandidatePicks) {
       if (!t.isPlayable) continue;
+      if (YouTubeStreamResolver.isNonSongOrClipSpam(
+        t.title,
+        t.artistName,
+        duration: t.duration,
+      )) {
+        continue;
+      }
       final artistKey = t.artistName.trim().toLowerCase();
       if (seenPickArtists.contains(artistKey)) continue;
       if (seenPickKeys.add(t.canonicalKey)) {
@@ -454,7 +471,15 @@ class HomeScreen extends ConsumerWidget {
     // Pass 2: top up to 10 only if fewer than 6 unique singers were available.
     if (topPickPool.length < 6) {
       for (final t in allCandidatePicks) {
-        if (t.isPlayable && seenPickKeys.add(t.canonicalKey)) {
+        if (!t.isPlayable ||
+            YouTubeStreamResolver.isNonSongOrClipSpam(
+              t.title,
+              t.artistName,
+              duration: t.duration,
+            )) {
+          continue;
+        }
+        if (seenPickKeys.add(t.canonicalKey)) {
           topPickPool.add(t);
           if (topPickPool.length >= 10) break;
         }

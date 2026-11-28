@@ -118,7 +118,7 @@ class YouTubeStreamResolver {
               ytClients: attempt.clients,
               requireWatchPage: attempt.watchPage,
             )
-            .timeout(const Duration(seconds: 12));
+            .timeout(const Duration(seconds: 8));
 
         final chosen = _pickBestStream(manifest);
         if (chosen != null) {
@@ -246,25 +246,240 @@ class YouTubeStreamResolver {
     return null;
   }
 
-  /// Searches YouTube directly via Innertube `WEB` JSON (no Data API v3 quota,
-  /// ~1.2s response, resilient against `youtube_explode_dart` parser crashes),
-  /// with Invidious search fallback.
+  /// Searches YouTube Music (`WEB_REMIX`) first for clean official songs,
+  /// then falls back to Innertube `WEB` and Invidious, filtering out Shorts,
+  /// reactions, and 1-hour+ mix spam when [allowLongMixes] is false.
   Future<List<FallbackYouTubeVideo>> searchVideos(
     String query, {
     int limit = 15,
+    bool allowLongMixes = false,
   }) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return const [];
 
-    final innertubeHits = await _searchViaInnertube(trimmed, limit: limit);
+    if (!allowLongMixes) {
+      final ytMusicHits = await _searchViaYoutubeMusic(trimmed, limit: limit);
+      if (ytMusicHits.isNotEmpty) return ytMusicHits;
+    }
+
+    final innertubeHits = await _searchViaInnertube(
+      trimmed,
+      limit: limit,
+      allowLongMixes: allowLongMixes,
+    );
     if (innertubeHits.isNotEmpty) return innertubeHits;
 
-    return _searchViaInvidious(trimmed, limit: limit);
+    return _searchViaInvidious(
+      trimmed,
+      limit: limit,
+      allowLongMixes: allowLongMixes,
+    );
+  }
+
+  static bool isNonSongOrClipSpam(
+    String title,
+    String author, {
+    Duration? duration,
+    bool allowLongMixes = false,
+  }) {
+    if (!allowLongMixes &&
+        duration != null &&
+        duration > Duration.zero &&
+        (duration < const Duration(seconds: 60) ||
+            duration > const Duration(minutes: 10))) {
+      return true;
+    }
+    final combined = '${title.toLowerCase()} ${author.toLowerCase()}';
+    const spamSignals = [
+      'reaction',
+      'reacts to',
+      'reacting to',
+      '#shorts',
+      'interview',
+      'podcast',
+      'behind the scenes',
+      'making of',
+      'unboxing',
+      'explained',
+      'review',
+    ];
+    if (spamSignals.any(combined.contains)) return true;
+
+    if (!allowLongMixes) {
+      final lowerTitle = title.toLowerCase();
+      const mixSignals = [
+        'nonstop',
+        'non-stop',
+        'jukebox',
+        'megamix',
+        'full album',
+        '1 hour',
+        '2 hour',
+        'hits mix',
+        'compilation',
+        'top 100',
+        'top 50',
+        'playlist',
+      ];
+      if (mixSignals.any(lowerTitle.contains)) return true;
+    }
+    return false;
+  }
+
+  Future<List<FallbackYouTubeVideo>> _searchViaYoutubeMusic(
+    String query, {
+    required int limit,
+  }) async {
+    try {
+      final resp = await _http
+          .post(
+            Uri.parse(
+              'https://music.youtube.com/youtubei/v1/search?prettyPrint=false',
+            ),
+            headers: const {
+              'Content-Type': 'application/json',
+              'Origin': 'https://music.youtube.com',
+              'User-Agent': 'Mozilla/5.0',
+            },
+            body: jsonEncode({
+              'context': {
+                'client': {
+                  'clientName': 'WEB_REMIX',
+                  'clientVersion': '1.20250312.01.00',
+                  'hl': 'en',
+                  'gl': 'US',
+                },
+              },
+              'query': query,
+              // Innertube Songs filter parameter (`EgWKAQIIAWoKEAMQBBAJEAoQBQ%3D%3D`).
+              'params': 'EgWKAQIIAWoKEAMQBBAJEAoQBQ%3D%3D',
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      if (resp.statusCode != 200) return const [];
+
+      final data = jsonDecode(resp.body);
+      if (data is! Map<String, dynamic>) return const [];
+
+      final out = <FallbackYouTubeVideo>[];
+      final seenIds = <String>{};
+
+      void walk(dynamic node) {
+        if (out.length >= limit) return;
+        if (node is Map<String, dynamic>) {
+          final renderer = node['musicResponsiveListItemRenderer'];
+          if (renderer is Map<String, dynamic>) {
+            final parsed = _parseMusicListItemRenderer(renderer);
+            if (parsed != null &&
+                !isNonSongOrClipSpam(
+                  parsed.title,
+                  parsed.author,
+                  duration: parsed.duration,
+                  allowLongMixes: false,
+                ) &&
+                seenIds.add(parsed.videoId)) {
+              out.add(parsed);
+            }
+            return;
+          }
+          for (final value in node.values) {
+            if (out.length >= limit) break;
+            walk(value);
+          }
+        } else if (node is List) {
+          for (final value in node) {
+            if (out.length >= limit) break;
+            walk(value);
+          }
+        }
+      }
+
+      walk(data);
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  FallbackYouTubeVideo? _parseMusicListItemRenderer(
+    Map<String, dynamic> renderer,
+  ) {
+    final vid =
+        (renderer['playlistItemData']?['videoId'] as String?)?.trim() ?? '';
+    if (vid.isEmpty) return null;
+
+    final cols = renderer['flexColumns'];
+    if (cols is! List || cols.isEmpty) return null;
+
+    String? title;
+    final artistParts = <String>[];
+    var channelId = '';
+    Duration? duration;
+
+    for (int colIdx = 0; colIdx < cols.length; colIdx++) {
+      final col = cols[colIdx];
+      if (col is! Map<String, dynamic>) continue;
+      final runs =
+          col['musicResponsiveListItemFlexColumnRenderer']?['text']?['runs'];
+      if (runs is! List) continue;
+
+      if (colIdx == 0) {
+        title = runs
+            .whereType<Map>()
+            .map((r) => (r['text'] as String?) ?? '')
+            .join()
+            .trim();
+      } else if (colIdx == 1) {
+        for (final run in runs.whereType<Map>()) {
+          final text = ((run['text'] as String?) ?? '').trim();
+          if (text.isEmpty || text == '•') continue;
+          final dur = _parseColonDuration(text);
+          if (dur != null) {
+            duration = dur;
+            continue;
+          }
+          final browseId =
+              (run['navigationEndpoint']?['browseEndpoint']?['browseId']
+                      as String?)
+                  ?.trim() ??
+              '';
+          final pageType =
+              (run['navigationEndpoint']?['browseEndpoint']?['browseEndpointContextSupportedConfigs']?['browseEndpointContextMusicConfig']?['pageType']
+                      as String?)
+                  ?.trim() ??
+              '';
+          if (pageType == 'MUSIC_PAGE_TYPE_ARTIST') {
+            artistParts.add(text);
+            if (channelId.isEmpty) channelId = browseId;
+          } else if (artistParts.isEmpty &&
+              pageType.isEmpty &&
+              !text.contains('plays') &&
+              !text.contains('views')) {
+            artistParts.add(text);
+          }
+        }
+      }
+    }
+
+    if (title == null || title.isEmpty) return null;
+    final author = artistParts.isNotEmpty
+        ? artistParts.join(', ')
+        : 'Music Artist';
+
+    return FallbackYouTubeVideo(
+      videoId: vid,
+      title: title,
+      author: author,
+      channelId: channelId,
+      thumbnailUrl: 'https://img.youtube.com/vi/$vid/mqdefault.jpg',
+      duration: duration,
+    );
   }
 
   Future<List<FallbackYouTubeVideo>> _searchViaInnertube(
     String query, {
     required int limit,
+    bool allowLongMixes = false,
   }) async {
     try {
       final resp = await _http
@@ -285,7 +500,7 @@ class YouTubeStreamResolver {
               'query': query,
             }),
           )
-          .timeout(const Duration(seconds: 9));
+          .timeout(const Duration(seconds: 14));
       if (resp.statusCode != 200) return const [];
 
       final data = jsonDecode(resp.body);
@@ -300,7 +515,14 @@ class YouTubeStreamResolver {
           final vr = node['videoRenderer'];
           if (vr is Map<String, dynamic>) {
             final parsed = _parseVideoRenderer(vr);
-            if (parsed != null && seenIds.add(parsed.videoId)) {
+            if (parsed != null &&
+                !isNonSongOrClipSpam(
+                  parsed.title,
+                  parsed.author,
+                  duration: parsed.duration,
+                  allowLongMixes: allowLongMixes,
+                ) &&
+                seenIds.add(parsed.videoId)) {
               out.add(parsed);
             }
             return;
@@ -386,6 +608,7 @@ class YouTubeStreamResolver {
   Future<List<FallbackYouTubeVideo>> _searchViaInvidious(
     String query, {
     required int limit,
+    bool allowLongMixes = false,
   }) async {
     for (final host in _invidiousHosts) {
       try {
@@ -405,16 +628,26 @@ class YouTubeStreamResolver {
           final title = (entry['title'] as String?)?.trim() ?? '';
           if (vid.isEmpty || title.isEmpty) continue;
           final lenSec = entry['lengthSeconds'] as int?;
+          final dur = lenSec != null && lenSec > 0
+              ? Duration(seconds: lenSec)
+              : null;
+          final author = (entry['author'] as String?)?.trim() ?? 'Music Artist';
+          if (isNonSongOrClipSpam(
+            title,
+            author,
+            duration: dur,
+            allowLongMixes: allowLongMixes,
+          )) {
+            continue;
+          }
           out.add(
             FallbackYouTubeVideo(
               videoId: vid,
               title: title,
-              author: (entry['author'] as String?)?.trim() ?? 'Music Artist',
+              author: author,
               channelId: (entry['authorId'] as String?)?.trim() ?? '',
               thumbnailUrl: 'https://img.youtube.com/vi/$vid/mqdefault.jpg',
-              duration: lenSec != null && lenSec > 0
-                  ? Duration(seconds: lenSec)
-                  : null,
+              duration: dur,
             ),
           );
           if (out.length >= limit) break;
