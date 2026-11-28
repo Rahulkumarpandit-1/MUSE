@@ -376,7 +376,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                       const SizedBox(height: MuseSpacing.md),
 
                       // ── Obsidian Glass Control Deck ───────────────
-                      _ControlDeck(item: item, isWide: isWide),
+                      _ControlDeck(
+                        item: item,
+                        isWide: isWide,
+                        onOpenLyrics: () {
+                          if (!isWide) {
+                            setState(() => _showLyrics = true);
+                          }
+                        },
+                      ),
                     ],
                   ),
                 );
@@ -442,10 +450,15 @@ class _NowPlayingBackdrop extends StatelessWidget {
 }
 
 class _ControlDeck extends ConsumerWidget {
-  const _ControlDeck({required this.item, required this.isWide});
+  const _ControlDeck({
+    required this.item,
+    required this.isWide,
+    this.onOpenLyrics,
+  });
 
   final PlayableItem item;
   final bool isWide;
+  final VoidCallback? onOpenLyrics;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -686,9 +699,13 @@ class _ControlDeck extends ConsumerWidget {
             ),
           ],
 
-          const SizedBox(height: MuseSpacing.sm),
+          if (!item.isLiveStream && !isWide) ...[
+            _LiveSyncedLyricPreview(item: item, onTap: onOpenLyrics),
+          ],
 
-          // Isolated 500ms Seek Bar
+          const SizedBox(height: MuseSpacing.xs),
+
+          // Isolated Seek Bar
           if (item.isLiveStream)
             Container(
               padding: const EdgeInsets.symmetric(
@@ -812,24 +829,96 @@ class _ControlDeck extends ConsumerWidget {
             ],
           ),
 
-          if (isWide) ...[
-            const SizedBox(height: MuseSpacing.xs),
-            Row(
-              children: [
-                Icon(
-                  volume == 0
-                      ? Icons.volume_off_rounded
-                      : Icons.volume_up_rounded,
-                  size: 18,
-                  color: MuseColors.textSecondary,
-                ),
-                Expanded(
+          const SizedBox(height: 2),
+          Row(
+            children: [
+              Icon(
+                volume == 0
+                    ? Icons.volume_off_rounded
+                    : Icons.volume_down_rounded,
+                size: 16,
+                color: MuseColors.textSecondary,
+              ),
+              Expanded(
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 2.5,
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 4.5,
+                    ),
+                    overlayShape: const RoundSliderOverlayShape(
+                      overlayRadius: 10,
+                    ),
+                  ),
                   child: Slider(value: volume, onChanged: notifier.setVolume),
                 ),
-              ],
-            ),
-          ],
+              ),
+              const Icon(
+                Icons.volume_up_rounded,
+                size: 16,
+                color: MuseColors.textSecondary,
+              ),
+            ],
+          ),
         ],
+      ),
+    );
+  }
+}
+
+class _LiveSyncedLyricPreview extends ConsumerWidget {
+  const _LiveSyncedLyricPreview({required this.item, this.onTap});
+
+  final PlayableItem item;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final query = LyricsQuery(
+      title: item.title,
+      artist: item.artist,
+      album: item.album,
+      duration: item.duration,
+      localFilePath: item.localFilePath,
+    );
+    final outcome = ref.watch(lyricsLookupProvider(query)).value;
+    final lines = outcome?.result?.syncedLines ?? const <SyncedLyricLine>[];
+    if (lines.isEmpty) return const SizedBox.shrink();
+
+    final position = ref.watch(playerProvider.select((s) => s.position));
+    String? currentText;
+    for (final line in lines) {
+      if (line.timestamp <= position) {
+        currentText = line.text;
+      } else {
+        break;
+      }
+    }
+    currentText ??= lines.first.text;
+    if (currentText.trim().isEmpty) return const SizedBox.shrink();
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(top: MuseSpacing.xs),
+        padding: const EdgeInsets.symmetric(
+          horizontal: MuseSpacing.sm + 2,
+          vertical: 5,
+        ),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.06),
+          borderRadius: MuseSpacing.borderRadiusMd,
+        ),
+        child: Text(
+          currentText,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+            color: Colors.white.withValues(alpha: 0.92),
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       ),
     );
   }
@@ -891,7 +980,12 @@ class _SeekBarSection extends ConsumerWidget {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(_formatDuration(position), style: textTheme.labelSmall),
-              Text(_formatDuration(duration), style: textTheme.labelSmall),
+              Text(
+                duration > position
+                    ? '-${_formatDuration(duration - position)}'
+                    : _formatDuration(duration),
+                style: textTheme.labelSmall,
+              ),
             ],
           ),
         ),

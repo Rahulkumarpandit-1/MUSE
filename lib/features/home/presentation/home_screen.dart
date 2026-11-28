@@ -1253,122 +1253,123 @@ class _SquareGridCardState extends State<_SquareGridCard> {
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
           onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            padding: const EdgeInsets.all(MuseSpacing.sm + 2),
+          child: DecoratedBox(
             decoration: museGlassCardDecoration(
               hovered: _hovered,
               accentColor: widget.accentColor,
               borderRadius: MuseSpacing.borderRadiusLg,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final size = constraints.biggest.shortestSide;
-                      return Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Center(
-                            child: MuseArtwork(
-                              size: size,
-                              accentColor: widget.accentColor,
-                              imageUrl: widget.imageUrl,
-                              fallbackIcon: widget.fallbackIcon,
-                              borderRadius: MuseSpacing.borderRadiusMd,
-                            ),
-                          ),
-                          if (widget.badgeLabel != null)
-                            Positioned(
-                              top: 6,
-                              left: 6,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: MuseColors.background.withValues(
-                                    alpha: 0.82,
-                                  ),
-                                  borderRadius: MuseSpacing.borderRadiusSm,
-                                ),
-                                child: Text(
-                                  widget.badgeLabel!,
-                                  style: textTheme.labelSmall?.copyWith(
-                                    color: MuseColors.primaryLight,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 9.5,
-                                    letterSpacing: 0.5,
-                                  ),
-                                ),
+            child: Padding(
+              padding: const EdgeInsets.all(MuseSpacing.sm + 2),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final size = constraints.biggest.shortestSide;
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Center(
+                              child: MuseArtwork(
+                                size: size,
+                                accentColor: widget.accentColor,
+                                imageUrl: widget.imageUrl,
+                                fallbackIcon: widget.fallbackIcon,
+                                borderRadius: MuseSpacing.borderRadiusMd,
                               ),
                             ),
-                          if (widget.onSave != null)
-                            Positioned(
-                              top: 6,
-                              right: 6,
-                              child: InkWell(
-                                onTap: widget.onSave,
-                                borderRadius: MuseSpacing.borderRadiusRound,
+                            if (widget.badgeLabel != null)
+                              Positioned(
+                                top: 6,
+                                left: 6,
                                 child: Container(
-                                  width: 28,
-                                  height: 28,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 2,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: MuseColors.background.withValues(
                                       alpha: 0.82,
                                     ),
-                                    shape: BoxShape.circle,
+                                    borderRadius: MuseSpacing.borderRadiusSm,
                                   ),
-                                  child: const Icon(
-                                    Icons.playlist_add_rounded,
-                                    color: MuseColors.textPrimary,
-                                    size: 16,
+                                  child: Text(
+                                    widget.badgeLabel!,
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: MuseColors.primaryLight,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 9.5,
+                                      letterSpacing: 0.5,
+                                    ),
                                   ),
                                 ),
                               ),
-                            ),
-                          Positioned(
-                            right: 6,
-                            bottom: 6,
-                            child: Container(
-                              width: 30,
-                              height: 30,
-                              decoration: BoxDecoration(
-                                color: MuseColors.background.withValues(
-                                  alpha: 0.78,
+                            if (widget.onSave != null)
+                              Positioned(
+                                top: 6,
+                                right: 6,
+                                child: InkWell(
+                                  onTap: widget.onSave,
+                                  borderRadius: MuseSpacing.borderRadiusRound,
+                                  child: Container(
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      color: MuseColors.background.withValues(
+                                        alpha: 0.82,
+                                      ),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Icon(
+                                      Icons.playlist_add_rounded,
+                                      color: MuseColors.textPrimary,
+                                      size: 16,
+                                    ),
+                                  ),
                                 ),
-                                shape: BoxShape.circle,
                               ),
-                              child: const Icon(
-                                Icons.play_arrow_rounded,
-                                color: MuseColors.primaryLight,
-                                size: 18,
+                            Positioned(
+                              right: 6,
+                              bottom: 6,
+                              child: Container(
+                                width: 30,
+                                height: 30,
+                                decoration: BoxDecoration(
+                                  color: MuseColors.background.withValues(
+                                    alpha: 0.78,
+                                  ),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  Icons.play_arrow_rounded,
+                                  color: MuseColors.primaryLight,
+                                  size: 18,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      );
-                    },
+                          ],
+                        );
+                      },
+                    ),
                   ),
-                ),
-                const SizedBox(height: MuseSpacing.sm),
-                Text(
-                  widget.title,
-                  style: textTheme.titleSmall,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  widget.subtitle,
-                  style: textTheme.bodySmall,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+                  const SizedBox(height: MuseSpacing.sm),
+                  Text(
+                    widget.title,
+                    style: textTheme.titleSmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    widget.subtitle,
+                    style: textTheme.bodySmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1511,8 +1512,7 @@ class _QuickPickTileState extends State<_QuickPickTile> {
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
           onTap: widget.entry.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
+          child: DecoratedBox(
             decoration: museGlassCardDecoration(
               highlighted: widget.isActive,
               hovered: _hovered,

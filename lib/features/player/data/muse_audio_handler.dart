@@ -225,6 +225,17 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
     await super.stop();
   }
 
+  Future<void> resetDirectPlayer() async {
+    await _player.stop();
+  }
+
+  @override
+  Future<void> onTaskRemoved() async {
+    await onPauseRequested?.call();
+    await stop();
+    await super.onTaskRemoved();
+  }
+
   @override
   Future<void> seek(Duration position) async {
     if (_externalActive) {
@@ -339,6 +350,9 @@ class JustAudioEngine implements AudioEngine {
   Future<void> stop() => _handler.stop();
 
   @override
+  Future<void> resetDirectPlayer() => _handler.resetDirectPlayer();
+
+  @override
   Future<void> seek(Duration position) => _handler.seek(position);
 
   @override
@@ -360,6 +374,7 @@ Future<AudioEngine> initializePlatformAudioEngine() async {
         config: const AudioServiceConfig(
           androidNotificationChannelId: 'com.muse.muse.channel.audio',
           androidNotificationChannelName: 'MUSE Playback',
+          androidNotificationIcon: 'drawable/ic_stat_muse',
           androidNotificationOngoing: true,
           androidStopForegroundOnPause: true,
         ),

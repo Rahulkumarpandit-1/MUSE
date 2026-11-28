@@ -51,6 +51,10 @@ abstract interface class AudioEngine {
 
   Future<void> stop();
 
+  /// Stops direct audio hardware playback without dismissing the active OS
+  /// media notification foreground service (used when handing off playback).
+  Future<void> resetDirectPlayer();
+
   Future<void> seek(Duration position);
 
   Future<void> setVolume(double volume);
@@ -135,6 +139,9 @@ class NoopAudioEngine implements AudioEngine {
     _posController.add(Duration.zero);
     _procController.add(EngineProcessingState.idle);
   }
+
+  @override
+  Future<void> resetDirectPlayer() => stop();
 
   @override
   Future<void> seek(Duration position) async {

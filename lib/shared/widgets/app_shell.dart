@@ -178,8 +178,8 @@ class _MediumNavRail extends StatelessWidget {
     return GlassContainer(
       width: MuseSpacing.sidebarCollapsedWidth,
       borderRadius: BorderRadius.zero,
-      blurSigma: 20,
-      fillAlpha: 0.55,
+      enableBlur: false,
+      fillAlpha: 0.94,
       borderColor: Colors.transparent,
       padding: const EdgeInsets.symmetric(vertical: MuseSpacing.lg),
       child: Column(
@@ -262,8 +262,8 @@ class _DesktopSidebar extends StatelessWidget {
     return GlassContainer(
       width: MuseSpacing.sidebarWidth,
       borderRadius: BorderRadius.zero,
-      blurSigma: 20,
-      fillAlpha: 0.55,
+      enableBlur: false,
+      fillAlpha: 0.94,
       borderColor: Colors.transparent,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -472,8 +472,8 @@ class _MobileBottomNav extends StatelessWidget {
   Widget build(BuildContext context) {
     return GlassContainer(
       borderRadius: BorderRadius.zero,
-      blurSigma: 22,
-      fillAlpha: 0.72,
+      enableBlur: false,
+      fillAlpha: 0.95,
       borderColor: Colors.white.withValues(alpha: 0.08),
       child: SafeArea(
         top: false,

@@ -103,7 +103,42 @@ final previewToYoutubeResolverProvider =
 String _normalizedSongKey(String title, String artist) =>
     '${title.trim().toLowerCase()}::${artist.trim().toLowerCase()}';
 
-/// Fetches related songs when the playback queue approaches its end.
+String _baseSongKey(String title) {
+  var t = title.toLowerCase();
+  t = t.replaceAll(RegExp(r'[\(\[].*?[\)\]]'), ' ');
+  t = t.replaceAll(
+    RegExp(
+      r'\b(remix|slowed|reverb|nightcore|sped\s*up|8d|bass\s*boosted|karaoke|instrumental|cover|version|edit|mix|extended|vip)\b',
+    ),
+    ' ',
+  );
+  t = t.replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
+  return t;
+}
+
+bool _isRemixOrCloneVariant(String title, PlayableItem seed) {
+  final seedLower = seed.title.toLowerCase();
+  final seedHasRemix = seedLower.contains('remix') || seedLower.contains('mix');
+  if (seedHasRemix) return false;
+  final lower = title.toLowerCase();
+  const junkTokens = [
+    'remix',
+    'slowed',
+    'reverb',
+    'nightcore',
+    'sped up',
+    'speed up',
+    '8d',
+    'bass boosted',
+    'karaoke',
+    'instrumental',
+    'mashup',
+    'cover by',
+  ];
+  return junkTokens.any(lower.contains);
+}
+
+/// Fetches related original-artist songs when the playback queue approaches its end.
 final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
   return ({
     required PlayableItem seed,
@@ -111,20 +146,41 @@ final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
   }) async {
     final selected = <PlayableItem>[];
     final seen = Set<String>.from(excludeKeys);
+    final seenBaseTitles = <String>{
+      if (_baseSongKey(seed.title).isNotEmpty) _baseSongKey(seed.title),
+    };
+    final artistCounts = <String, int>{};
 
     void tryAdd(PlayableItem candidate) {
       if (!candidate.isPlayable || candidate.isLiveStream) return;
+      if (_isRemixOrCloneVariant(candidate.title, seed)) return;
+
       final norm = _normalizedSongKey(candidate.title, candidate.artist);
+      final baseTitle = _baseSongKey(candidate.title);
+      final artistKey = candidate.artist.trim().toLowerCase();
       final vid = candidate.youtubeVideoId;
+
       if (seen.contains(candidate.id) ||
           seen.contains(norm) ||
+          (baseTitle.isNotEmpty && seenBaseTitles.contains(baseTitle)) ||
           (vid != null && vid.isNotEmpty && seen.contains(vid))) {
         return;
       }
+
+      // Enforce artist diversity so queues play related original songs instead
+      // of 7 tracks or remixes of the exact same title/artist.
+      if (artistKey.isNotEmpty && (artistCounts[artistKey] ?? 0) >= 2) {
+        return;
+      }
+
       seen
         ..add(candidate.id)
         ..add(norm);
+      if (baseTitle.isNotEmpty) seenBaseTitles.add(baseTitle);
       if (vid != null && vid.isNotEmpty) seen.add(vid);
+      if (artistKey.isNotEmpty) {
+        artistCounts[artistKey] = (artistCounts[artistKey] ?? 0) + 1;
+      }
       selected.add(candidate);
     }
 
@@ -142,8 +198,7 @@ final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
       return selected.take(8).toList();
     }
 
-    // 2. Fetch fresh original songs via YouTube (when healthy) + iTunes charts
-    // so continuous queues stay original-artist focused without remix clutter.
+    // 2. Fetch fresh related original songs across diverse artists via YouTube.
     final config = ref.read(museConfigProvider).value ?? const MuseConfig();
     final http = ref.read(museHttpClientProvider);
     final rawArtist = seed.artist
@@ -157,22 +212,24 @@ final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
 
     if (config.hasYoutubeKey &&
         !YouTubeProvider.isKeyInCooldown(config.youtubeApiKey) &&
-        selected.length < 8) {
+        selected.length < 10) {
       try {
         final yt = YouTubeProvider(
           httpClient: http,
           apiKey: config.youtubeApiKey,
         );
         final genreSeed = seed.genres.isNotEmpty ? seed.genres.first : 'Pop';
-        final queryText = rawArtist.isNotEmpty
-            ? '$rawArtist top songs official audio'
-            : '$genreSeed hit songs official audio';
+        final queryText =
+            rawArtist.isNotEmpty &&
+                _baseSongKey(rawArtist) != _baseSongKey(seed.title)
+            ? '$genreSeed songs similar to $rawArtist official audio'
+            : '$genreSeed popular original hit songs official audio';
 
         final outcome = await yt.search(
           SearchQuery(
             text: queryText,
             entityType: SearchEntityType.tracks,
-            limitPerProvider: 12,
+            limitPerProvider: 16,
           ),
           skipDurationsLookup: true,
         );
@@ -186,14 +243,14 @@ final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
     if (selected.isEmpty) {
       try {
         final itunes = ITunesProvider(httpClient: http);
-        final queryText = rawArtist.isNotEmpty
-            ? rawArtist
-            : (seed.genres.isNotEmpty ? seed.genres.first : 'Pop');
+        final genreQuery = seed.genres.isNotEmpty
+            ? seed.genres.first
+            : 'Pop hits';
         final out = await itunes.search(
           SearchQuery(
-            text: queryText,
+            text: genreQuery,
             entityType: SearchEntityType.tracks,
-            limitPerProvider: 10,
+            limitPerProvider: 12,
           ),
         );
         for (final track in out.tracks) {
@@ -586,7 +643,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
 
     if (item.isYouTube) {
       try {
-        await _engine.stop();
+        await _engine.resetDirectPlayer();
       } catch (_) {}
       if (_disposed) return;
       _lastNotifSyncedSec = -1;

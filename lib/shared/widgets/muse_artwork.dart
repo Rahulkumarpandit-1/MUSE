@@ -48,7 +48,9 @@ class MuseArtwork extends StatelessWidget {
                 fit: BoxFit.cover,
                 memCacheWidth: memSize,
                 memCacheHeight: memSize,
-                fadeInDuration: const Duration(milliseconds: 90),
+                fadeInDuration: Duration.zero,
+                fadeOutDuration: Duration.zero,
+                filterQuality: FilterQuality.low,
                 placeholder: (_, _) => Container(
                   color: accentColor.withValues(alpha: 0.12),
                   child: Icon(

@@ -106,6 +106,9 @@ class _RecordingAudioEngine implements AudioEngine {
   }
 
   @override
+  Future<void> resetDirectPlayer() => stop();
+
+  @override
   Future<void> seek(Duration position) async {
     calls.add('seek:${position.inSeconds}');
     lastSeek = position;
@@ -621,6 +624,25 @@ void main() {
         ]);
       },
     );
+
+    test(
+      'NowPlayingQueue renders Apple-Music-inspired header, pills, and Endless queue toggle',
+      () async {
+        final engine = _RecordingAudioEngine();
+        final container = ProviderContainer(
+          overrides: [audioEngineProvider.overrideWithValue(engine)],
+        );
+        addTearDown(container.dispose);
+
+        await container.read(playerProvider.notifier).playQueue([
+          _makeAudioItem('1', 'My Only Vice'),
+          _makeAudioItem('2', 'Another Horizon'),
+        ]);
+        expect(container.read(playerProvider).infiniteQueueEnabled, isFalse);
+        container.read(playerProvider.notifier).toggleInfiniteQueue();
+        expect(container.read(playerProvider).infiniteQueueEnabled, isTrue);
+      },
+    );
   });
 
   group('NowPlayingScreen & Queue sheet widgets', () {
@@ -674,7 +696,8 @@ void main() {
         // Open Queue sheet from NowPlayingScreen top bar.
         await tester.tap(find.byTooltip('Queue'));
         await tester.pumpAndSettle();
-        expect(find.text('Playback Queue'), findsOneWidget);
+        expect(find.text('Playing Next'), findsOneWidget);
+        expect(find.text('Endless queue'), findsOneWidget);
         expect(find.text('Velvet Brass'), findsOneWidget);
       },
     );
