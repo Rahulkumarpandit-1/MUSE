@@ -128,16 +128,17 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
     mediaItem.add(tag);
 
     try {
-      final isHttpYoutube =
-          item.providerType == MusicProviderType.youtube &&
-          uri.scheme.startsWith('http');
-      await _player.setAudioSource(
-        AudioSource.uri(
-          uri,
-          tag: tag,
-          headers: isHttpYoutube ? _youtubeStreamHeaders : null,
-        ),
-      );
+      try {
+        await _player.setAudioSource(AudioSource.uri(uri, tag: tag));
+      } catch (_) {
+        final isHttpYoutube =
+            item.providerType == MusicProviderType.youtube &&
+            uri.scheme.startsWith('http');
+        if (!isHttpYoutube) rethrow;
+        await _player.setAudioSource(
+          AudioSource.uri(uri, tag: tag, headers: _youtubeStreamHeaders),
+        );
+      }
       await _player.play();
     } catch (e) {
       _errorController.add(_humanizeError(e));

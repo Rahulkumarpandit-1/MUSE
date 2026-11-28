@@ -46,6 +46,8 @@ class HomeDiscoveryState {
     this.liveTracks = const [],
     this.liveArtists = const [],
     this.liveAlbums = const [],
+    this.activeInterestArtist,
+    this.interestArtistTracks = const [],
     this.youtubeWarning,
     this.errorMessage,
   });
@@ -54,6 +56,8 @@ class HomeDiscoveryState {
   final List<Track> liveTracks;
   final List<Artist> liveArtists;
   final List<Album> liveAlbums;
+  final String? activeInterestArtist;
+  final List<Track> interestArtistTracks;
   final String? youtubeWarning;
   final String? errorMessage;
 
@@ -65,6 +69,8 @@ class HomeDiscoveryState {
     List<Track>? liveTracks,
     List<Artist>? liveArtists,
     List<Album>? liveAlbums,
+    String? activeInterestArtist,
+    List<Track>? interestArtistTracks,
     String? youtubeWarning,
     bool clearYoutubeWarning = false,
     String? errorMessage,
@@ -75,6 +81,8 @@ class HomeDiscoveryState {
       liveTracks: liveTracks ?? this.liveTracks,
       liveArtists: liveArtists ?? this.liveArtists,
       liveAlbums: liveAlbums ?? this.liveAlbums,
+      activeInterestArtist: activeInterestArtist ?? this.activeInterestArtist,
+      interestArtistTracks: interestArtistTracks ?? this.interestArtistTracks,
       youtubeWarning: clearYoutubeWarning
           ? null
           : (youtubeWarning ?? this.youtubeWarning),
@@ -121,6 +129,12 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
     final requestId = ++_seq;
     if (forceRefresh) {
       _refreshNonce++;
+      if (ref.read(homeAutoLoadProvider)) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.remove('$_cachePrefix${filter.toLowerCase()}');
+        } catch (_) {}
+      }
     }
     if (!forceRefresh && ref.read(homeAutoLoadProvider)) {
       final cached = await _readCachedHome(filter);
@@ -146,6 +160,8 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
 
     var songs = const <Track>[];
     var artists = const <Artist>[];
+    var spotlightSongs = const <Track>[];
+    String? spotlightLabel;
     String? warning;
 
     try {
@@ -158,9 +174,9 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
           (isLiveAuto ? DateTime.now().hour : DateTime.now().day) +
           _refreshNonce;
 
-      // Personalize 'All' discovery from listener likes, history & searches.
-      String? interestQuery;
-      if (isLiveAuto && filter == 'All') {
+      // Build rotating interest subjects from user library, likes & searches.
+      final interestSubjects = <String>[];
+      if (isLiveAuto) {
         try {
           final lib =
               ref.read(libraryControllerProvider).value ??
@@ -170,19 +186,42 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
             library: lib,
             searchHistory: searches,
           );
-          if (profile.topArtists.isNotEmpty || profile.topGenres.isNotEmpty) {
-            final picks = <String>[
-              if (profile.topArtists.isNotEmpty)
-                profile.topArtists[variant % profile.topArtists.length],
-              if (profile.topGenres.isNotEmpty)
-                profile.topGenres[variant % profile.topGenres.length],
-            ];
-            if (picks.isNotEmpty) {
-              interestQuery = '${picks.join(' ')} mix official audio';
+          for (final a in profile.topArtists) {
+            if (a.trim().isNotEmpty && !interestSubjects.contains(a.trim())) {
+              interestSubjects.add(a.trim());
+            }
+          }
+          for (final g in profile.topGenres) {
+            if (g.trim().isNotEmpty && !interestSubjects.contains(g.trim())) {
+              interestSubjects.add(g.trim());
             }
           }
         } catch (_) {}
       }
+      if (filter != 'All') {
+        interestSubjects.insert(0, filter);
+      }
+      for (final fallbackSubject in const [
+        'The Weeknd',
+        'Arijit Singh',
+        'Diljit Dosanjh',
+        'Alan Walker',
+        'Billie Eilish',
+        'SZA',
+        'Dua Lipa',
+      ]) {
+        if (!interestSubjects.any(
+          (s) => s.toLowerCase() == fallbackSubject.toLowerCase(),
+        )) {
+          interestSubjects.add(fallbackSubject);
+        }
+      }
+      spotlightLabel =
+          interestSubjects[_refreshNonce % interestSubjects.length];
+
+      final interestQuery = (filter == 'All' && interestSubjects.isNotEmpty)
+          ? '${interestSubjects[variant % interestSubjects.length]} official audio'
+          : null;
 
       final q = switch (filter) {
         'All' =>
@@ -240,6 +279,22 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
         ]);
       }
       artists = outcome.artists;
+
+      if (isLiveAuto && spotlightLabel.isNotEmpty) {
+        try {
+          final spotOut = await yt.search(
+            SearchQuery(
+              text: '$spotlightLabel top songs official audio',
+              entityType: SearchEntityType.tracks,
+              limitPerProvider: 12,
+            ),
+            skipDurationsLookup: true,
+          );
+          spotlightSongs = _interleaveByArtist(
+            _annotateGenres(spotOut.tracks, activeFilter: spotlightLabel),
+          );
+        } catch (_) {}
+      }
     } on AppFailure catch (e) {
       warning = e.message;
     } catch (_) {
@@ -285,6 +340,8 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
       liveTracks: tracksByKey.values.toList(),
       liveArtists: artistsByKey.values.toList(),
       liveAlbums: releases,
+      activeInterestArtist: spotlightLabel,
+      interestArtistTracks: spotlightSongs,
       youtubeWarning: warning,
     );
     if (warning != null &&
@@ -311,23 +368,57 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
   }) async {
     final config = ref.read(museConfigProvider).value ?? const MuseConfig();
     if (config.hasYoutubeKey) {
-      try {
-        final yt = YouTubeProvider(
-          httpClient: ref.read(museHttpClientProvider),
-          apiKey: config.youtubeApiKey,
-        );
-        final out = await yt.search(
-          SearchQuery(
-            text: query,
-            entityType: SearchEntityType.tracks,
-            limitPerProvider: 12,
-          ),
-        );
-        final tracks = _annotateGenres(out.tracks, activeFilter: genre);
-        if (tracks.isNotEmpty) return tracks;
-      } catch (_) {}
+      final yt = YouTubeProvider(
+        httpClient: ref.read(museHttpClientProvider),
+        apiKey: config.youtubeApiKey,
+      );
+      for (final attemptQuery in [
+        query,
+        '$genre popular singles official audio',
+        '${genre.toLowerCase().contains('bollywood')
+            ? 'Arijit Singh Pritam'
+            : genre.toLowerCase().contains('punjabi')
+            ? 'Diljit Dosanjh Karan Aujla'
+            : genre.toLowerCase().contains('electro')
+            ? 'Alan Walker Calvin Harris'
+            : 'The Weeknd Dua Lipa SZA'} official audio',
+      ]) {
+        try {
+          final out = await yt.search(
+            SearchQuery(
+              text: attemptQuery,
+              entityType: SearchEntityType.tracks,
+              limitPerProvider: 15,
+            ),
+            skipDurationsLookup: true,
+          );
+          final tracks = _interleaveByArtist(
+            _annotateGenres(out.tracks, activeFilter: genre),
+          );
+          if (tracks.isNotEmpty) return tracks;
+        } catch (_) {}
+      }
     }
 
+    // Fallback to matching playable tracks already loaded in memory so
+    // playlists never display "No tracks available" when offline/throttled.
+    final lowerGenre = genre.toLowerCase();
+    final combined = <Track>[
+      ...state.liveTracks,
+      ...state.interestArtistTracks,
+    ];
+    final matching = combined
+        .where(
+          (t) =>
+              t.isPlayable &&
+              (lowerGenre.contains('global') ||
+                  t.genres.any((g) => g.toLowerCase().contains(lowerGenre))),
+        )
+        .toList();
+    if (matching.isNotEmpty) return matching;
+    if (combined.any((t) => t.isPlayable)) {
+      return combined.where((t) => t.isPlayable).take(12).toList();
+    }
     return const <Track>[];
   }
 

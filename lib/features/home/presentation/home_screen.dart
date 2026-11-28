@@ -640,27 +640,62 @@ class HomeScreen extends ConsumerWidget {
                           1 => Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              MuseSectionHeader(
-                                title: 'Quick Picks',
-                                subtitle: recommendations.profile.hasSignals
-                                    ? 'Tailored from your interests · Pull down to refresh'
-                                    : 'Diverse picks · Pull down to refresh',
-                                actionLabel: topPickPool.isNotEmpty
-                                    ? 'Play All'
-                                    : null,
-                                onAction: topPickPool.isNotEmpty
-                                    ? () => playRealTrack(
-                                        topPickPool.first,
-                                        customQueue: topPickPool,
-                                      )
-                                    : null,
-                              ),
-                              const SizedBox(height: MuseSpacing.sm),
                               _QuickPicksGrid(
                                 entries: quickPickEntries,
                                 availableWidth: width - (horizontalPadding * 2),
                                 activeTrackId: activeTrackId,
                               ),
+                              if (homeDiscovery
+                                  .interestArtistTracks
+                                  .isNotEmpty) ...[
+                                const SizedBox(height: MuseSpacing.xxl),
+                                MuseSectionHeader(
+                                  title:
+                                      'For Your Vibe · ${homeDiscovery.activeInterestArtist ?? "Featured"}',
+                                  subtitle:
+                                      'Artist & interest spotlight · Pull down to rotate',
+                                  actionLabel: 'Play Mix',
+                                  onAction: () {
+                                    final q = homeDiscovery.interestArtistTracks
+                                        .where((t) => t.isPlayable)
+                                        .map(PlayableItem.fromTrack)
+                                        .toList();
+                                    if (q.isNotEmpty) {
+                                      playerNotifier.playQueue(q);
+                                    }
+                                  },
+                                ),
+                                const SizedBox(height: MuseSpacing.md),
+                                SizedBox(
+                                  height: 196,
+                                  child: ListView.separated(
+                                    scrollDirection: Axis.horizontal,
+                                    itemCount: homeDiscovery
+                                        .interestArtistTracks
+                                        .take(10)
+                                        .length,
+                                    separatorBuilder: (_, _) =>
+                                        const SizedBox(width: MuseSpacing.md),
+                                    itemBuilder: (_, i) {
+                                      final track =
+                                          homeDiscovery.interestArtistTracks[i];
+                                      return MuseMediaCard(
+                                        width: 146,
+                                        title: track.title,
+                                        subtitle: track.artistName,
+                                        accentColor: context.musePrimary,
+                                        imageUrl: track.artworkUrl,
+                                        fallbackIcon: Icons.music_note_rounded,
+                                        onTap: () => playRealTrack(
+                                          track,
+                                          customQueue: homeDiscovery
+                                              .interestArtistTracks,
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
                               const SizedBox(height: MuseSpacing.xxl),
                             ],
                           ),
@@ -1691,25 +1726,26 @@ class _QuickPicksGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Sleek single-row square artwork strip aligned to viewport width so Home
-    // stays airy and showcases diverse cover art cleanly.
+    // Horizontal sliding 3-row quick-pick grid so 15+ songs can be swiped smoothly.
     final cardWidth = availableWidth >= 900
-        ? 138.0
-        : availableWidth >= 600
-        ? 126.0
-        : ((availableWidth - MuseSpacing.md * 2) / 2.8).clamp(108.0, 128.0);
+        ? 300.0
+        : (availableWidth * 0.74).clamp(236.0, 310.0);
 
     return SizedBox(
-      height: cardWidth + 46,
-      child: ListView.separated(
+      height: 194,
+      child: GridView.builder(
         scrollDirection: Axis.horizontal,
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          mainAxisSpacing: MuseSpacing.sm,
+          crossAxisSpacing: MuseSpacing.sm,
+          mainAxisExtent: cardWidth,
+        ),
         itemCount: entries.length,
-        separatorBuilder: (_, _) => const SizedBox(width: MuseSpacing.md),
         itemBuilder: (context, index) {
           final entry = entries[index];
           return _QuickPickTile(
             entry: entry,
-            cardWidth: cardWidth,
             isActive: entry.id == activeTrackId,
           );
         },
@@ -1719,14 +1755,9 @@ class _QuickPicksGrid extends StatelessWidget {
 }
 
 class _QuickPickTile extends StatefulWidget {
-  const _QuickPickTile({
-    required this.entry,
-    required this.cardWidth,
-    required this.isActive,
-  });
+  const _QuickPickTile({required this.entry, required this.isActive});
 
   final _QuickPickEntry entry;
-  final double cardWidth;
   final bool isActive;
 
   @override
@@ -1739,7 +1770,6 @@ class _QuickPickTileState extends State<_QuickPickTile> {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
-    final artSize = widget.cardWidth;
 
     return RepaintBoundary(
       child: MouseRegion(
@@ -1748,92 +1778,52 @@ class _QuickPickTileState extends State<_QuickPickTile> {
         cursor: SystemMouseCursors.click,
         child: GestureDetector(
           onTap: widget.entry.onTap,
-          child: SizedBox(
-            width: artSize,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          child: DecoratedBox(
+            decoration: museGlassCardDecoration(
+              highlighted: widget.isActive,
+              hovered: _hovered,
+              accentColor: widget.entry.accentColor,
+              borderRadius: MuseSpacing.borderRadiusMd,
+            ),
+            child: Row(
               children: [
-                Container(
-                  width: artSize,
-                  height: artSize,
-                  decoration: BoxDecoration(
-                    borderRadius: MuseSpacing.borderRadiusLg,
-                    border: Border.all(
-                      color: widget.isActive
-                          ? context.musePrimary
-                          : _hovered
-                          ? widget.entry.accentColor.withValues(alpha: 0.7)
-                          : Colors.white.withValues(alpha: 0.10),
-                      width: widget.isActive ? 1.8 : 1,
-                    ),
-                    boxShadow: widget.isActive
-                        ? [
-                            BoxShadow(
-                              color: context.musePrimary.withValues(
-                                alpha: 0.28,
-                              ),
-                              blurRadius: 14,
-                              offset: const Offset(0, 4),
-                            ),
-                          ]
-                        : null,
+                MuseArtwork(
+                  size: 56,
+                  accentColor: widget.entry.accentColor,
+                  imageUrl: widget.entry.imageUrl,
+                  fallbackIcon: widget.entry.fallbackIcon,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(MuseSpacing.radiusMd),
+                    bottomLeft: Radius.circular(MuseSpacing.radiusMd),
                   ),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      MuseArtwork(
-                        size: artSize,
-                        accentColor: widget.entry.accentColor,
-                        imageUrl: widget.entry.imageUrl,
-                        fallbackIcon: widget.entry.fallbackIcon,
-                        borderRadius: MuseSpacing.borderRadiusLg,
-                      ),
-                      Positioned(
-                        right: 6,
-                        bottom: 6,
-                        child: Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
+                ),
+                const SizedBox(width: MuseSpacing.sm + 2),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: MuseSpacing.sm),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.entry.title,
+                          style: textTheme.labelLarge?.copyWith(
                             color: widget.isActive
-                                ? context.musePrimary
-                                : MuseColors.background.withValues(alpha: 0.76),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            widget.isActive
-                                ? Icons.graphic_eq_rounded
-                                : Icons.play_arrow_rounded,
-                            color: widget.isActive
-                                ? MuseColors.background
+                                ? context.musePrimaryLight
                                 : MuseColors.textPrimary,
-                            size: 16,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
-                      ),
-                    ],
+                        Text(
+                          widget.entry.subtitle,
+                          style: textTheme.bodySmall?.copyWith(fontSize: 11),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: MuseSpacing.xs + 2),
-                Text(
-                  widget.entry.title,
-                  style: textTheme.labelMedium?.copyWith(
-                    color: widget.isActive
-                        ? context.musePrimaryLight
-                        : MuseColors.textPrimary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                Text(
-                  widget.entry.subtitle,
-                  style: textTheme.bodySmall?.copyWith(
-                    fontSize: 11,
-                    color: MuseColors.textTertiary,
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),

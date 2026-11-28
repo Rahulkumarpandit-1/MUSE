@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yte;
 
 /// A resolved direct audio stream URL with metadata.
@@ -43,18 +45,18 @@ class FallbackYouTubeVideo {
   final int? publishYear;
 }
 
-/// Resolves YouTube video IDs to direct audio stream URLs via
-/// `youtube_explode_dart` so `just_audio` / `AudioService` can play full tracks
-/// cleanly in the background with lock-screen and notification controls.
-///
-/// Streams are resolved on-demand for real-time playback only — never saved
-/// to disk. Also provides a zero-quota search fallback when YouTube Data API v3
-/// keys exhaust their daily quota.
+/// Resolves YouTube video IDs to direct audio stream URLs (`just_audio` /
+/// `AudioService` compatible) and performs fast zero-quota Innertube search
+/// fallback when YouTube Data API v3 hits daily rate limits.
 class YouTubeStreamResolver {
-  YouTubeStreamResolver();
+  YouTubeStreamResolver({http.Client? httpClient})
+    : _http = httpClient ?? http.Client();
 
   static const int _maxCacheEntries = 80;
+  static const List<String> _invidiousHosts = ['inv.nadeko.net'];
+
   final Map<String, ResolvedStream> _cache = {};
+  final http.Client _http;
   yte.YoutubeExplode? _yt;
 
   yte.YoutubeExplode get _client => _yt ??= yte.YoutubeExplode();
@@ -77,11 +79,8 @@ class YouTubeStreamResolver {
     return DateTime.now().isAfter(exp.subtract(const Duration(minutes: 5)));
   }
 
-  /// Resolves [videoId] to the best audio-only stream URL.
-  ///
-  /// Uses a short in-memory expiry cache unless [retryAlternativeClients] is
-  /// true, in which case the cache is bypassed and alternative YouTube clients
-  /// (`androidVr`, `ios`) are queried.
+  /// Resolves [videoId] to the best direct audio stream URL using resilient
+  /// multi-client fallback + Invidious proxy fallback.
   Future<ResolvedStream?> resolve(
     String videoId, {
     bool retryAlternativeClients = false,
@@ -100,13 +99,13 @@ class YouTubeStreamResolver {
 
     final attempts = retryAlternativeClients
         ? <({List<yte.YoutubeApiClient>? clients, bool watchPage})>[
+            (clients: [yte.YoutubeApiClient.android], watchPage: false),
             (clients: null, watchPage: true),
             (clients: [yte.YoutubeApiClient.tv], watchPage: true),
-            (clients: [yte.YoutubeApiClient.androidVr], watchPage: false),
           ]
         : <({List<yte.YoutubeApiClient>? clients, bool watchPage})>[
-            // Fast no-watch-page call resolves in ~0.8-2s on mobile networks.
             (clients: null, watchPage: false),
+            (clients: [yte.YoutubeApiClient.android], watchPage: false),
             (clients: null, watchPage: true),
             (clients: [yte.YoutubeApiClient.tv], watchPage: true),
           ];
@@ -119,18 +118,15 @@ class YouTubeStreamResolver {
               ytClients: attempt.clients,
               requireWatchPage: attempt.watchPage,
             )
-            .timeout(const Duration(seconds: 15));
+            .timeout(const Duration(seconds: 12));
 
         final chosen = _pickBestStream(manifest);
         if (chosen != null) {
-          if (_cache.length >= _maxCacheEntries) {
-            _cache.remove(_cache.keys.first);
-          }
-          _cache[videoId] = chosen;
+          _remember(videoId, chosen);
           return chosen;
         }
       } on yte.VideoUnavailableException {
-        return null;
+        break;
       } on TimeoutException {
         continue;
       } catch (_) {
@@ -138,14 +134,33 @@ class YouTubeStreamResolver {
       }
     }
 
+    // Final fallback: Invidious public instance API (bypasses carrier IP blocks).
+    final invidiousStream = await _resolveViaInvidious(videoId);
+    if (invidiousStream != null) {
+      _remember(videoId, invidiousStream);
+      return invidiousStream;
+    }
+
     return null;
+  }
+
+  void _remember(String videoId, ResolvedStream stream) {
+    if (_cache.length >= _maxCacheEntries) {
+      _cache.remove(_cache.keys.first);
+    }
+    _cache[videoId] = stream;
   }
 
   ResolvedStream? _pickBestStream(yte.StreamManifest manifest) {
     final audioOnly = manifest.audioOnly.sortByBitrate();
     if (audioOnly.isNotEmpty) {
-      // Prefer M4A/MP4 audio streams first for maximum ExoPlayer & desktop
-      // hardware decoder reliability, falling back to highest-bitrate Opus/WebM.
+      // Prefer standard AAC-LC MP4 (mp4a.40.2 / itag 140) for universal
+      // Android ExoPlayer hardware decoding, then other MP4/M4A, else Opus.
+      final aacLcMp4 = audioOnly.where(
+        (s) => s.audioCodec.toLowerCase().contains('mp4a.40.2'),
+      );
+      if (aacLcMp4.isNotEmpty) return _toResolvedStream(aacLcMp4.last);
+
       final mp4Audio = audioOnly.where(
         (s) =>
             s.container.name.toLowerCase() == 'mp4' ||
@@ -184,42 +199,237 @@ class YouTubeStreamResolver {
     );
   }
 
-  /// Searches YouTube directly without consuming YouTube Data API v3 quota.
+  Future<ResolvedStream?> _resolveViaInvidious(String videoId) async {
+    for (final host in _invidiousHosts) {
+      try {
+        final res = await _http
+            .get(Uri.https(host, '/api/v1/videos/$videoId'))
+            .timeout(const Duration(seconds: 7));
+        if (res.statusCode != 200) continue;
+        final json = jsonDecode(res.body);
+        if (json is! Map<String, dynamic>) continue;
+        final formats = json['adaptiveFormats'];
+        if (formats is! List) continue;
+
+        String? mp4Url;
+        int mp4Bitrate = 0;
+        String? anyAudioUrl;
+        int anyBitrate = 0;
+        for (final entry in formats) {
+          if (entry is! Map<String, dynamic>) continue;
+          final type = (entry['type'] as String?) ?? '';
+          final url = (entry['url'] as String?) ?? '';
+          if (!type.startsWith('audio/') || url.isEmpty) continue;
+          final bitrate = int.tryParse('${entry['bitrate'] ?? 0}') ?? 0;
+          if (type.contains('audio/mp4') && bitrate >= mp4Bitrate) {
+            mp4Url = url;
+            mp4Bitrate = bitrate;
+          }
+          if (bitrate >= anyBitrate) {
+            anyAudioUrl = url;
+            anyBitrate = bitrate;
+          }
+        }
+        final chosenUrl = mp4Url ?? anyAudioUrl;
+        if (chosenUrl != null && chosenUrl.isNotEmpty) {
+          final resolvedUrl = chosenUrl.startsWith('/')
+              ? 'https://$host$chosenUrl'
+              : chosenUrl;
+          return ResolvedStream(
+            url: resolvedUrl,
+            expiresAt: DateTime.now().add(const Duration(minutes: 25)),
+            bitrate: mp4Url != null ? mp4Bitrate : anyBitrate,
+          );
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  /// Searches YouTube directly via Innertube `WEB` JSON (no Data API v3 quota,
+  /// ~1.2s response, resilient against `youtube_explode_dart` parser crashes),
+  /// with Invidious search fallback.
   Future<List<FallbackYouTubeVideo>> searchVideos(
     String query, {
     int limit = 15,
   }) async {
-    if (query.trim().isEmpty) return const [];
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return const [];
+
+    final innertubeHits = await _searchViaInnertube(trimmed, limit: limit);
+    if (innertubeHits.isNotEmpty) return innertubeHits;
+
+    return _searchViaInvidious(trimmed, limit: limit);
+  }
+
+  Future<List<FallbackYouTubeVideo>> _searchViaInnertube(
+    String query, {
+    required int limit,
+  }) async {
     try {
-      final list = await _client.search
-          .search(query)
-          .timeout(const Duration(seconds: 12));
+      final resp = await _http
+          .post(
+            Uri.parse(
+              'https://www.youtube.com/youtubei/v1/search?prettyPrint=false',
+            ),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'context': {
+                'client': {
+                  'clientName': 'WEB',
+                  'clientVersion': '2.20250312.04.00',
+                  'hl': 'en',
+                  'gl': 'US',
+                },
+              },
+              'query': query,
+            }),
+          )
+          .timeout(const Duration(seconds: 9));
+      if (resp.statusCode != 200) return const [];
+
+      final data = jsonDecode(resp.body);
+      if (data is! Map<String, dynamic>) return const [];
+
       final out = <FallbackYouTubeVideo>[];
-      for (final video in list) {
-        if (video.isLive) continue;
-        out.add(
-          FallbackYouTubeVideo(
-            videoId: video.id.value,
-            title: video.title,
-            author: video.author,
-            channelId: video.channelId.value,
-            thumbnailUrl: video.thumbnails.mediumResUrl,
-            duration: video.duration,
-            publishYear: video.publishDate?.year ?? video.uploadDate?.year,
-          ),
-        );
-        if (out.length >= limit) break;
+      final seenIds = <String>{};
+
+      void walk(dynamic node) {
+        if (out.length >= limit) return;
+        if (node is Map<String, dynamic>) {
+          final vr = node['videoRenderer'];
+          if (vr is Map<String, dynamic>) {
+            final parsed = _parseVideoRenderer(vr);
+            if (parsed != null && seenIds.add(parsed.videoId)) {
+              out.add(parsed);
+            }
+            return;
+          }
+          for (final value in node.values) {
+            if (out.length >= limit) break;
+            walk(value);
+          }
+        } else if (node is List) {
+          for (final value in node) {
+            if (out.length >= limit) break;
+            walk(value);
+          }
+        }
       }
+
+      walk(data);
       return out;
     } catch (_) {
       return const [];
     }
   }
 
-  /// Cleans up the underlying HTTP client. Safe to call multiple times.
+  FallbackYouTubeVideo? _parseVideoRenderer(Map<String, dynamic> vr) {
+    final vid = (vr['videoId'] as String?)?.trim() ?? '';
+    if (vid.isEmpty) return null;
+
+    // Skip live streams cleanly.
+    final lengthText = (vr['lengthText']?['simpleText'] as String?)?.trim();
+    if (lengthText == null || lengthText.isEmpty) return null;
+
+    final titleRuns = vr['title']?['runs'];
+    final title = titleRuns is List
+        ? titleRuns
+              .whereType<Map>()
+              .map((r) => (r['text'] as String?) ?? '')
+              .join()
+              .trim()
+        : ((vr['title']?['simpleText'] as String?)?.trim() ?? '');
+    if (title.isEmpty) return null;
+
+    final ownerRuns = vr['ownerText']?['runs'];
+    var author = 'Music Artist';
+    var channelId = '';
+    if (ownerRuns is List && ownerRuns.isNotEmpty) {
+      author = ownerRuns
+          .whereType<Map>()
+          .map((r) => (r['text'] as String?) ?? '')
+          .join()
+          .trim();
+      final first = ownerRuns.first;
+      if (first is Map) {
+        channelId =
+            (first['navigationEndpoint']?['browseEndpoint']?['browseId']
+                    as String?)
+                ?.trim() ??
+            '';
+      }
+    }
+
+    return FallbackYouTubeVideo(
+      videoId: vid,
+      title: title,
+      author: author.isEmpty ? 'Music Artist' : author,
+      channelId: channelId,
+      thumbnailUrl: 'https://img.youtube.com/vi/$vid/mqdefault.jpg',
+      duration: _parseColonDuration(lengthText),
+    );
+  }
+
+  Duration? _parseColonDuration(String raw) {
+    final parts = raw.split(':').map(int.tryParse).toList();
+    if (parts.any((p) => p == null)) return null;
+    if (parts.length == 2) {
+      return Duration(minutes: parts[0]!, seconds: parts[1]!);
+    }
+    if (parts.length == 3) {
+      return Duration(hours: parts[0]!, minutes: parts[1]!, seconds: parts[2]!);
+    }
+    return null;
+  }
+
+  Future<List<FallbackYouTubeVideo>> _searchViaInvidious(
+    String query, {
+    required int limit,
+  }) async {
+    for (final host in _invidiousHosts) {
+      try {
+        final uri = Uri.https(host, '/api/v1/search', {
+          'q': query,
+          'type': 'video',
+        });
+        final res = await _http.get(uri).timeout(const Duration(seconds: 7));
+        if (res.statusCode != 200) continue;
+        final list = jsonDecode(res.body);
+        if (list is! List) continue;
+        final out = <FallbackYouTubeVideo>[];
+        for (final entry in list) {
+          if (entry is! Map<String, dynamic>) continue;
+          if ((entry['liveNow'] as bool?) == true) continue;
+          final vid = (entry['videoId'] as String?)?.trim() ?? '';
+          final title = (entry['title'] as String?)?.trim() ?? '';
+          if (vid.isEmpty || title.isEmpty) continue;
+          final lenSec = entry['lengthSeconds'] as int?;
+          out.add(
+            FallbackYouTubeVideo(
+              videoId: vid,
+              title: title,
+              author: (entry['author'] as String?)?.trim() ?? 'Music Artist',
+              channelId: (entry['authorId'] as String?)?.trim() ?? '',
+              thumbnailUrl: 'https://img.youtube.com/vi/$vid/mqdefault.jpg',
+              duration: lenSec != null && lenSec > 0
+                  ? Duration(seconds: lenSec)
+                  : null,
+            ),
+          );
+          if (out.length >= limit) break;
+        }
+        if (out.isNotEmpty) return out;
+      } catch (_) {}
+    }
+    return const [];
+  }
+
+  /// Cleans up underlying HTTP clients. Safe to call multiple times.
   void dispose() {
     _cache.clear();
     _yt?.close();
     _yt = null;
+    _http.close();
   }
 }

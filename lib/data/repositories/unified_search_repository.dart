@@ -21,7 +21,7 @@ abstract interface class UnifiedSearchRepository {
 class DefaultUnifiedSearchRepository implements UnifiedSearchRepository {
   DefaultUnifiedSearchRepository({
     required this._providers,
-    this.providerTimeout = const Duration(seconds: 6),
+    this.providerTimeout = const Duration(seconds: 14),
   });
 
   final List<SearchableMusicProvider> _providers;
