@@ -1,10 +1,10 @@
-import '../models/album.dart';
-import '../models/artist.dart';
-import '../models/music_source.dart';
-import '../models/radio_station.dart';
-import '../models/search_models.dart';
-import '../models/track.dart';
-import 'music_provider.dart';
+import 'package:muse/data/models/album.dart';
+import 'package:muse/data/models/artist.dart';
+import 'package:muse/data/models/music_source.dart';
+import 'package:muse/data/models/radio_station.dart';
+import 'package:muse/data/models/search_models.dart';
+import 'package:muse/data/models/track.dart';
+import 'package:muse/data/providers/music_provider.dart';
 
 /// Shared in-memory filter implementation for Phase 3 preview providers.
 ///

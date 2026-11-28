@@ -6,6 +6,8 @@ import 'package:muse/data/providers/providers.dart';
 import 'package:muse/data/repositories/unified_search_repository.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/preview_search_providers.dart';
+
 class _FailingProvider implements SearchableMusicProvider {
   const _FailingProvider(this.providerType, this.error);
 

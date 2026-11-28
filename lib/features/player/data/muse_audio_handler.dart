@@ -6,6 +6,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../../../data/models/music_source.dart';
 import '../domain/playback_models.dart';
 import 'audio_engine.dart';
 
@@ -15,7 +16,11 @@ import 'audio_engine.dart';
 /// screen transport buttons, and headset actions cleanly. On Windows, runs
 /// `just_audio` directly (via `just_audio_media_kit`).
 class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
-  MuseAudioHandler() : _player = AudioPlayer() {
+  MuseAudioHandler()
+    : _player = AudioPlayer(
+        handleInterruptions: true,
+        androidApplyAudioAttributes: true,
+      ) {
     _configureAudioSession();
     _pipePlayerEvents();
   }
@@ -36,10 +41,23 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
   AudioPlayer get player => _player;
   Stream<String> get errorStream => _errorController.stream;
 
+  static const Map<String, String> _youtubeStreamHeaders = {
+    'User-Agent':
+        'com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip',
+  };
+
+  StreamSubscription<void>? _becomingNoisySub;
+
   Future<void> _configureAudioSession() async {
     try {
       final session = await AudioSession.instance;
       await session.configure(const AudioSessionConfiguration.music());
+      await _becomingNoisySub?.cancel();
+      _becomingNoisySub = session.becomingNoisyEventStream.listen((_) {
+        if (_player.playing) {
+          unawaited(pause());
+        }
+      });
     } catch (_) {
       // Safe fallback if platform does not implement audio_session.
     }
@@ -110,7 +128,16 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
     mediaItem.add(tag);
 
     try {
-      await _player.setAudioSource(AudioSource.uri(uri, tag: tag));
+      final isHttpYoutube =
+          item.providerType == MusicProviderType.youtube &&
+          uri.scheme.startsWith('http');
+      await _player.setAudioSource(
+        AudioSource.uri(
+          uri,
+          tag: tag,
+          headers: isHttpYoutube ? _youtubeStreamHeaders : null,
+        ),
+      );
       await _player.play();
     } catch (e) {
       _errorController.add(_humanizeError(e));
@@ -229,8 +256,11 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
 
   @override
   Future<void> onTaskRemoved() async {
-    await onPauseRequested?.call();
-    await stop();
+    // Keep active background playback alive if music is playing; only clean up
+    // the service when playback is already paused/stopped.
+    if (!_player.playing && !_externalActive) {
+      await stop();
+    }
     await super.onTaskRemoved();
   }
 
@@ -256,6 +286,7 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> setVolume(double volume) => _player.setVolume(volume);
 
   Future<void> disposeHandler() async {
+    await _becomingNoisySub?.cancel();
     await _player.dispose();
     await _errorController.close();
   }
@@ -375,6 +406,7 @@ Future<AudioEngine> initializePlatformAudioEngine() async {
           androidNotificationIcon: 'drawable/ic_stat_muse',
           androidNotificationOngoing: false,
           androidStopForegroundOnPause: false,
+          androidResumeOnClick: true,
         ),
       );
       return JustAudioEngine(handler: handler);

@@ -203,8 +203,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                         children: [
                           GlassContainer(
                             borderRadius: MuseSpacing.borderRadiusRound,
-                            blurSigma: 14,
-                            fillAlpha: 0.45,
+                            enableBlur: false,
+                            fillAlpha: 0.52,
                             child: IconButton(
                               onPressed: () => Navigator.of(context).maybePop(),
                               icon: const Icon(
@@ -246,8 +246,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                               ),
                               child: GlassContainer(
                                 borderRadius: MuseSpacing.borderRadiusRound,
-                                blurSigma: 14,
-                                fillAlpha: 0.45,
+                                enableBlur: false,
+                                fillAlpha: 0.52,
                                 child: InkWell(
                                   borderRadius: MuseSpacing.borderRadiusRound,
                                   onTap: () => setState(() {
@@ -283,8 +283,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                             ),
                           GlassContainer(
                             borderRadius: MuseSpacing.borderRadiusRound,
-                            blurSigma: 14,
-                            fillAlpha: 0.45,
+                            enableBlur: false,
+                            fillAlpha: 0.52,
                             child: IconButton(
                               onPressed: () => showMuseQueueSheet(context),
                               icon: const Icon(Icons.queue_music_rounded),
@@ -294,8 +294,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                           const SizedBox(width: MuseSpacing.xs),
                           GlassContainer(
                             borderRadius: MuseSpacing.borderRadiusRound,
-                            blurSigma: 14,
-                            fillAlpha: 0.45,
+                            enableBlur: false,
+                            fillAlpha: 0.52,
                             child: IconButton(
                               onPressed: () => showTrackActionsSheet(
                                 context,
@@ -426,11 +426,12 @@ class _NowPlayingBackdrop extends StatelessWidget {
               child: Opacity(
                 opacity: 0.34,
                 child: ImageFiltered(
-                  imageFilter: ImageFilter.blur(sigmaX: 38, sigmaY: 38),
+                  imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
                   child: CachedNetworkImage(
                     imageUrl: artworkUrl!,
                     fit: BoxFit.cover,
-                    memCacheWidth: 480,
+                    memCacheWidth: 240,
+                    fadeInDuration: Duration.zero,
                     errorWidget: (_, _, _) => const SizedBox.shrink(),
                   ),
                 ),

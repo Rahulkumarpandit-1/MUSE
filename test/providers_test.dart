@@ -11,8 +11,6 @@ import 'package:muse/core/network/rate_limiter.dart';
 import 'package:muse/core/storage/local_library_store.dart';
 import 'package:muse/data/models/models.dart';
 import 'package:muse/data/providers/audius_provider.dart';
-import 'package:muse/data/providers/deezer_provider.dart';
-import 'package:muse/data/providers/itunes_provider.dart';
 import 'package:muse/data/providers/jamendo_provider.dart';
 import 'package:muse/data/providers/local_music_provider.dart';
 import 'package:muse/data/providers/musicbrainz_provider.dart';
@@ -399,86 +397,6 @@ void main() {
         );
       },
     );
-  });
-
-  group('DeezerProvider', () {
-    test('fetches charts and labels playable tracks as 30s Previews', () async {
-      final mockClient = MockClient((request) async {
-        expect(request.url.host, 'api.deezer.com');
-        expect(request.url.path, '/chart/0');
-        return http.Response(
-          jsonEncode({
-            'tracks': {
-              'data': [
-                {
-                  'id': 3135556,
-                  'title': 'Blinding Lights',
-                  'duration': 200,
-                  'preview': 'https://cdnt-preview.dzcdn.net/sample.mp3',
-                  'link': 'https://www.deezer.com/track/3135556',
-                  'artist': {'id': 4050205, 'name': 'The Weeknd'},
-                  'album': {
-                    'id': 137217782,
-                    'title': 'After Hours',
-                    'cover_big': 'https://cdn-images.dzcdn.net/after_hours.jpg',
-                  },
-                },
-              ],
-            },
-            'artists': {
-              'data': [
-                {
-                  'id': 4050205,
-                  'name': 'The Weeknd',
-                  'picture_big': 'https://cdn-images.dzcdn.net/weeknd.jpg',
-                },
-              ],
-            },
-          }),
-          200,
-        );
-      });
-
-      final provider = DeezerProvider(
-        httpClient: MuseHttpClient(client: mockClient),
-        rateLimiter: RateLimiter(minInterval: Duration.zero),
-      );
-      final charts = await provider.fetchCharts(limit: 5);
-
-      expect(charts.tracks.length, 1);
-      final track = charts.tracks.first;
-      expect(track.title, 'Blinding Lights');
-      expect(track.artistName, 'The Weeknd');
-      expect(track.duration, const Duration(seconds: 30));
-      expect(track.artworkUrl, 'https://cdn-images.dzcdn.net/after_hours.jpg');
-      expect(track.primarySource?.isPreviewClip, isTrue);
-      expect(track.primarySource?.licenseName, '30s Preview');
-      expect(track.primarySource?.supportsBackgroundPlayback, isFalse);
-
-      expect(charts.artists.length, 1);
-      expect(charts.artists.first.name, 'The Weeknd');
-    });
-
-    test('searches tracks, artists, and albums on Deezer', () async {
-      final paths = <String>[];
-      final mockClient = MockClient((request) async {
-        paths.add(request.url.path);
-        return http.Response(jsonEncode({'data': []}), 200);
-      });
-
-      final provider = DeezerProvider(
-        httpClient: MuseHttpClient(client: mockClient),
-        rateLimiter: RateLimiter(minInterval: Duration.zero),
-      );
-      await provider.search(
-        const SearchQuery(text: 'Dua Lipa', entityType: SearchEntityType.all),
-      );
-
-      expect(
-        paths,
-        containsAll(['/search/track', '/search/artist', '/search/album']),
-      );
-    });
   });
 
   group('AudiusProvider', () {
@@ -1005,65 +923,7 @@ void main() {
     );
   });
 
-  group('ITunesProvider', () {
-    test('searches songs and derives artist & album artwork cleanly', () async {
-      final mockClient = MockClient((request) async {
-        expect(request.url.host, 'itunes.apple.com');
-        if (request.url.queryParameters['entity'] == 'song') {
-          return http.Response(
-            jsonEncode({
-              'resultCount': 1,
-              'results': [
-                {
-                  'trackId': 1363310482,
-                  'trackName': 'Call Out My Name',
-                  'artistId': 479756766,
-                  'artistName': 'The Weeknd',
-                  'collectionId': 1363309866,
-                  'collectionName': 'My Dear Melancholy,',
-                  'primaryGenreName': 'R&B/Soul',
-                  'trackTimeMillis': 228382,
-                  'artworkUrl100':
-                      'https://is1-ssl.mzstatic.com/image/thumb/x/100x100bb.jpg',
-                  'previewUrl': 'https://audio-ssl.itunes.apple.com/call.m4a',
-                },
-              ],
-            }),
-            200,
-          );
-        }
-        return http.Response(
-          jsonEncode({'resultCount': 0, 'results': []}),
-          200,
-        );
-      });
-
-      final provider = ITunesProvider(
-        httpClient: MuseHttpClient(client: mockClient),
-        rateLimiter: RateLimiter(minInterval: Duration.zero),
-      );
-      final outcome = await provider.search(
-        const SearchQuery(text: 'The Weeknd', entityType: SearchEntityType.all),
-      );
-
-      expect(outcome.tracks.length, 1);
-      final track = outcome.tracks.first;
-      expect(track.title, 'Call Out My Name');
-      expect(track.artistName, 'The Weeknd');
-      expect(
-        track.artworkUrl,
-        'https://is1-ssl.mzstatic.com/image/thumb/x/600x600bb.jpg',
-      );
-      expect(track.primarySource?.isPreviewClip, isTrue);
-      expect(track.primarySource?.licenseName, '30s Preview');
-      expect(
-        track.primarySource?.streamUrl,
-        'https://audio-ssl.itunes.apple.com/call.m4a',
-      );
-      expect(outcome.artists.length, 1);
-      expect(outcome.artists.first.artworkUrl, track.artworkUrl);
-    });
-
+  group('YouTube & HomeDiscovery Resilience', () {
     test(
       'YouTubeProvider falls back to zero-quota search when API key hits 429 rate limit',
       () async {

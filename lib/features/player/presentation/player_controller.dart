@@ -862,11 +862,25 @@ class PlayerNotifier extends Notifier<PlayerState> {
     }
   }
 
-  /// Only warms disk cache silently without firing automatic background YouTube
-  /// searches so the daily 10k API quota stays reserved for user actions.
+  /// Warms local metadata cache and pre-resolves the upcoming YouTube track's
+  /// audio URL silently so background / screen-off auto-advance starts cleanly.
   Future<void> _prefetchUpcomingPreviewTrack() async {
     if (_disposed) return;
     await _ensureDiskCacheLoaded();
+    if (_disposed ||
+        kIsWeb ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return;
+    }
+    final nextIdx = state.currentIndex + 1;
+    if (nextIdx <= 0 || nextIdx >= state.queue.length) return;
+    final nextItem = state.queue[nextIdx];
+    final nextVid = nextItem.youtubeVideoId;
+    if (nextItem.providerType == MusicProviderType.youtube &&
+        nextVid != null &&
+        nextVid.isNotEmpty) {
+      unawaited(ref.read(youtubeStreamResolverProvider)(nextVid));
+    }
   }
 
   /// Preloads local cache entries cleanly without burning YouTube search quota.

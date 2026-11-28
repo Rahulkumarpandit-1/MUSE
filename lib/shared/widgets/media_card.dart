@@ -49,67 +49,66 @@ class _MuseMediaCardState extends State<MuseMediaCard> {
     final textTheme = Theme.of(context).textTheme;
     final artworkSize = widget.width - (MuseSpacing.md * 2);
 
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          width: widget.width,
-          padding: const EdgeInsets.all(MuseSpacing.md),
-          decoration: museGlassCardDecoration(
-            hovered: _hovered,
-            accentColor: widget.accentColor,
-            borderRadius: MuseSpacing.borderRadiusLg,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: widget.isCircular
-                ? CrossAxisAlignment.center
-                : CrossAxisAlignment.start,
-            children: [
-              Stack(
-                children: [
-                  MuseArtwork(
-                    size: artworkSize,
-                    accentColor: widget.accentColor,
-                    imageUrl: widget.imageUrl,
-                    fallbackIcon: widget.fallbackIcon,
-                    monogram: widget.monogram,
-                    isCircular: widget.isCircular,
-                  ),
-                  if (widget.badgeLabel != null)
-                    Positioned(
-                      top: MuseSpacing.sm,
-                      left: MuseSpacing.sm,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: MuseSpacing.sm,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: MuseColors.background.withValues(alpha: 0.78),
-                          borderRadius: MuseSpacing.borderRadiusSm,
-                        ),
-                        child: Text(
-                          widget.badgeLabel!,
-                          style: textTheme.labelSmall?.copyWith(
-                            color: MuseColors.primaryLight,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.6,
+    return RepaintBoundary(
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          onTap: widget.onTap,
+          child: Container(
+            width: widget.width,
+            padding: const EdgeInsets.all(MuseSpacing.md),
+            decoration: museGlassCardDecoration(
+              hovered: _hovered,
+              accentColor: widget.accentColor,
+              borderRadius: MuseSpacing.borderRadiusLg,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: widget.isCircular
+                  ? CrossAxisAlignment.center
+                  : CrossAxisAlignment.start,
+              children: [
+                Stack(
+                  children: [
+                    MuseArtwork(
+                      size: artworkSize,
+                      accentColor: widget.accentColor,
+                      imageUrl: widget.imageUrl,
+                      fallbackIcon: widget.fallbackIcon,
+                      monogram: widget.monogram,
+                      isCircular: widget.isCircular,
+                    ),
+                    if (widget.badgeLabel != null)
+                      Positioned(
+                        top: MuseSpacing.sm,
+                        left: MuseSpacing.sm,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: MuseSpacing.sm,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: MuseColors.background.withValues(
+                              alpha: 0.78,
+                            ),
+                            borderRadius: MuseSpacing.borderRadiusSm,
+                          ),
+                          child: Text(
+                            widget.badgeLabel!,
+                            style: textTheme.labelSmall?.copyWith(
+                              color: MuseColors.primaryLight,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.6,
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  if (!widget.isCircular)
-                    Positioned(
-                      right: MuseSpacing.sm,
-                      bottom: MuseSpacing.sm,
-                      child: AnimatedOpacity(
-                        opacity: _hovered ? 1.0 : 0.0,
-                        duration: const Duration(milliseconds: 160),
+                    if (!widget.isCircular && _hovered)
+                      Positioned(
+                        right: MuseSpacing.sm,
+                        bottom: MuseSpacing.sm,
                         child: Container(
                           width: 36,
                           height: 36,
@@ -131,41 +130,41 @@ class _MuseMediaCardState extends State<MuseMediaCard> {
                           ),
                         ),
                       ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: MuseSpacing.md),
-              Text(
-                widget.title,
-                style: textTheme.titleSmall,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: widget.isCircular
-                    ? TextAlign.center
-                    : TextAlign.start,
-              ),
-              const SizedBox(height: 2),
-              Text(
-                widget.subtitle,
-                style: textTheme.bodySmall,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: widget.isCircular
-                    ? TextAlign.center
-                    : TextAlign.start,
-              ),
-              if (widget.sourceLabel != null &&
-                  widget.sourceLabel!.isNotEmpty &&
-                  widget.sourceLabel != 'Song' &&
-                  widget.sourceColor != null) ...[
-                const SizedBox(height: MuseSpacing.sm),
-                SourceBadge(
-                  label: widget.sourceLabel!,
-                  accentColor: widget.sourceColor!,
-                  compact: true,
+                  ],
                 ),
+                const SizedBox(height: MuseSpacing.md),
+                Text(
+                  widget.title,
+                  style: textTheme.titleSmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: widget.isCircular
+                      ? TextAlign.center
+                      : TextAlign.start,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  widget.subtitle,
+                  style: textTheme.bodySmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: widget.isCircular
+                      ? TextAlign.center
+                      : TextAlign.start,
+                ),
+                if (widget.sourceLabel != null &&
+                    widget.sourceLabel!.isNotEmpty &&
+                    widget.sourceLabel != 'Song' &&
+                    widget.sourceColor != null) ...[
+                  const SizedBox(height: MuseSpacing.sm),
+                  SourceBadge(
+                    label: widget.sourceLabel!,
+                    accentColor: widget.sourceColor!,
+                    compact: true,
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),

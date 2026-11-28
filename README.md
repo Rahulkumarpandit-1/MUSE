@@ -7,7 +7,7 @@
 [![Flutter](https://img.shields.io/badge/Flutter-3.44+-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.12+-0175C2?logo=dart&logoColor=white)](https://dart.dev)
 [![Platform](https://img.shields.io/badge/Android-ARM64%20%7C%20ARMv7-3DDC84?logo=android&logoColor=white)](#download-apk)
-[![Tests](https://img.shields.io/badge/Tests-75%20Passing-2EA043)](#verification)
+[![Tests](https://img.shields.io/badge/Tests-73%20Passing-2EA043)](#verification)
 
 Stream full-length songs in the background with Android lock-screen controls, explore live synced lyrics, tune into global radio, organize offline audio libraries, and personalize your feed without clutter.
 

@@ -98,21 +98,28 @@ class YouTubeStreamResolver {
       _cache.remove(videoId);
     }
 
-    final clientBatches = retryAlternativeClients
-        ? <List<yte.YoutubeApiClient>?>[
-            [yte.YoutubeApiClient.androidVr, yte.YoutubeApiClient.ios],
-            null,
+    final attempts = retryAlternativeClients
+        ? <({List<yte.YoutubeApiClient>? clients, bool watchPage})>[
+            (clients: null, watchPage: true),
+            (clients: [yte.YoutubeApiClient.tv], watchPage: true),
+            (clients: [yte.YoutubeApiClient.androidVr], watchPage: false),
           ]
-        : <List<yte.YoutubeApiClient>?>[
-            null,
-            [yte.YoutubeApiClient.androidVr, yte.YoutubeApiClient.ios],
+        : <({List<yte.YoutubeApiClient>? clients, bool watchPage})>[
+            // Fast no-watch-page call resolves in ~0.8-2s on mobile networks.
+            (clients: null, watchPage: false),
+            (clients: null, watchPage: true),
+            (clients: [yte.YoutubeApiClient.tv], watchPage: true),
           ];
 
-    for (final ytClients in clientBatches) {
+    for (final attempt in attempts) {
       try {
         final manifest = await _client.videos.streamsClient
-            .getManifest(yte.VideoId(videoId), ytClients: ytClients)
-            .timeout(const Duration(seconds: 12));
+            .getManifest(
+              yte.VideoId(videoId),
+              ytClients: attempt.clients,
+              requireWatchPage: attempt.watchPage,
+            )
+            .timeout(const Duration(seconds: 15));
 
         final chosen = _pickBestStream(manifest);
         if (chosen != null) {

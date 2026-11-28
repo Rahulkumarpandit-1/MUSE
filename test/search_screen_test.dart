@@ -10,6 +10,8 @@ import 'package:muse/features/search/presentation/search_providers.dart';
 import 'package:muse/features/search/presentation/search_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'helpers/preview_search_providers.dart';
+
 class _ErrorPreviewProvider implements SearchableMusicProvider {
   const _ErrorPreviewProvider();
 
