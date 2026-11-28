@@ -101,6 +101,7 @@ class MusicBrainzProvider implements SearchableMusicProvider, MetadataProvider {
       final artistName = _extractArtistCredit(item['artist-credit']);
       final releases = item['releases'];
       String? albumTitle;
+      String? releaseId;
       int? releaseYear;
       String? country;
 
@@ -108,10 +109,15 @@ class MusicBrainzProvider implements SearchableMusicProvider, MetadataProvider {
         final firstRelease = releases.first;
         if (firstRelease is Map<String, dynamic>) {
           albumTitle = (firstRelease['title'] as String?)?.trim();
+          releaseId = (firstRelease['id'] as String?)?.trim();
           country = (firstRelease['country'] as String?)?.trim();
           releaseYear = _parseYear(firstRelease['date'] as String?);
         }
       }
+
+      final artworkUrl = (releaseId != null && releaseId.isNotEmpty)
+          ? 'https://coverartarchive.org/release/$releaseId/front-250'
+          : null;
 
       final lengthMs = item['length'];
       final duration = lengthMs is int && lengthMs > 0
@@ -129,6 +135,7 @@ class MusicBrainzProvider implements SearchableMusicProvider, MetadataProvider {
           duration: duration,
           genres: _extractTags(item['tags']),
           country: (country != null && country.isNotEmpty) ? country : null,
+          artworkUrl: artworkUrl,
           releaseYear: releaseYear,
           sources: [
             TrackSource(
@@ -217,6 +224,8 @@ class MusicBrainzProvider implements SearchableMusicProvider, MetadataProvider {
           providerAlbumId: mbid,
           releaseYear: _parseYear(item['first-release-date'] as String?),
           genres: _extractTags(item['tags']),
+          artworkUrl:
+              'https://coverartarchive.org/release-group/$mbid/front-250',
           availability: PlaybackAvailability.metadataOnly,
         ),
       );
@@ -275,6 +284,7 @@ class MusicBrainzProvider implements SearchableMusicProvider, MetadataProvider {
       providerAlbumId: mbid,
       releaseYear: _parseYear(json['first-release-date'] as String?),
       genres: _extractTags(json['tags']),
+      artworkUrl: 'https://coverartarchive.org/release-group/$mbid/front-250',
       availability: PlaybackAvailability.metadataOnly,
     );
   }

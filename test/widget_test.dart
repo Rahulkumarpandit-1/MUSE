@@ -44,18 +44,26 @@ void main() {
 
       // Home tab renders without desktop sidebar; mini-player is hidden until playing.
       expect(find.text('MUSE'), findsNothing);
-      expect(find.text('Recently Played'), findsOneWidget);
+      expect(find.text('Optional: Unlock full YouTube songs'), findsOneWidget);
 
       // Tap a playable Quick Pick to start playback and reveal mobile mini-player.
-      await tester.tap(find.text('Late Night Focus').first);
+      await tester.tap(find.text('Global Pop Hits').first);
       await tester.pumpAndSettle();
       expect(
         find.descendant(
           of: find.byType(MusePlayerBar),
-          matching: find.text('Midnight Horizon'),
+          matching: find.text('Blinding Lights'),
         ),
         findsOneWidget,
       );
+
+      // Scroll slightly to confirm lower discovery sections render smoothly.
+      await tester.scrollUntilVisible(
+        find.text('Recently Played'),
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Recently Played'), findsOneWidget);
 
       // Switch to Search.
       await tester.tap(find.text('Search'));
@@ -110,34 +118,34 @@ void main() {
     expect(find.text('Recently Played'), findsOneWidget);
     expect(find.text('Personalized Mixes'), findsNWidgets(2));
 
-    // Selecting a Home filter chip updates the visible mock tracks.
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Jazz'));
+    // Selecting a Home filter chip updates the visible tracks.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'R&B'));
     await tester.pumpAndSettle();
 
     // Scroll down to Recommended Tracks inside Home's CustomScrollView.
     await tester.scrollUntilVisible(
-      find.text('Velvet Brass'),
+      find.text('Snooze'),
       250,
       scrollable: find.byType(Scrollable).first,
     );
     await tester.pumpAndSettle();
-    expect(find.text('Velvet Brass'), findsOneWidget);
-    expect(find.text('Solar Drift'), findsNothing);
+    expect(find.text('Snooze'), findsOneWidget);
+    expect(find.text('Blinding Lights'), findsNothing);
 
     // Selecting another track updates the persistent bottom player bar.
-    await tester.tap(find.text('Velvet Brass').first);
+    await tester.tap(find.text('Snooze').first);
     await tester.pumpAndSettle();
     expect(
       find.descendant(
         of: find.byType(MusePlayerBar),
-        matching: find.text('Velvet Brass'),
+        matching: find.text('Snooze'),
       ),
       findsOneWidget,
     );
     expect(
       find.descendant(
         of: find.byType(MusePlayerBar),
-        matching: find.text('Clara Vance Quartet'),
+        matching: find.text('SZA'),
       ),
       findsOneWidget,
     );

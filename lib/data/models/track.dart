@@ -42,17 +42,30 @@ class Track {
   String get canonicalKey =>
       '${title.trim().toLowerCase()}::${artistName.trim().toLowerCase()}';
 
-  /// Best available source, preferring direct audio over embedded over metadata.
+  /// Best available source: prefers full-length direct audio over official
+  /// full-length embedded players (YouTube), then 30s previews (Deezer), then
+  /// metadata-only records.
   TrackSource? get primarySource {
     if (sources.isEmpty) return null;
-    for (final availability in const [
-      PlaybackAvailability.directAudio,
-      PlaybackAvailability.embeddedPlayer,
-      PlaybackAvailability.metadataOnly,
-      PlaybackAvailability.unavailable,
-    ]) {
-      for (final source in sources) {
-        if (source.availability == availability) return source;
+    for (final source in sources) {
+      if (source.availability == PlaybackAvailability.directAudio &&
+          !source.isPreviewClip) {
+        return source;
+      }
+    }
+    for (final source in sources) {
+      if (source.availability == PlaybackAvailability.embeddedPlayer) {
+        return source;
+      }
+    }
+    for (final source in sources) {
+      if (source.availability == PlaybackAvailability.directAudio) {
+        return source;
+      }
+    }
+    for (final source in sources) {
+      if (source.availability == PlaybackAvailability.metadataOnly) {
+        return source;
       }
     }
     return sources.first;

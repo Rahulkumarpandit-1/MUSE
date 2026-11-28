@@ -180,6 +180,14 @@ class LibraryScreen extends ConsumerWidget {
                   subtitle: 'Imported audio files & folders',
                   onTap: () => _importFiles(context, ref),
                 ),
+                _LibrarySection(
+                  icon: Icons.eco_outlined,
+                  label: 'Indie & Creative Commons',
+                  count: 0,
+                  color: MuseColors.secondary,
+                  subtitle: 'Dedicated Jamendo Creative Commons section',
+                  onTap: () => context.push(RoutePaths.libraryIndie),
+                ),
                 const SizedBox(height: MuseSpacing.xl),
 
                 // ── Playlists Section ─────────────────────────────

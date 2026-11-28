@@ -7,7 +7,8 @@ import '../../../core/config/app_config.dart';
 import '../../../core/storage/search_history_store.dart';
 import '../../../data/models/music_source.dart';
 import '../../../data/models/search_models.dart';
-import '../../../data/providers/jamendo_provider.dart';
+import '../../../data/providers/deezer_provider.dart';
+import '../../../data/providers/itunes_provider.dart';
 import '../../../data/providers/local_music_provider.dart';
 import '../../../data/providers/music_provider.dart';
 import '../../../data/providers/musicbrainz_provider.dart';
@@ -21,11 +22,11 @@ final searchHistoryStoreProvider = Provider<SearchHistoryStore>((ref) {
   return SharedPreferencesSearchHistoryStore();
 });
 
-/// Active searchable providers registered in MUSE.
+/// Active searchable providers registered in MUSE's unified Search.
 ///
-/// Phase 4 registers live adapters for Radio Browser, MusicBrainz, and Local
-/// music out of the box, plus Jamendo and YouTube whenever API credentials are
-/// configured via `--dart-define` or Settings.
+/// Keyless singer & music sources (Apple iTunes charts/30s previews, Deezer,
+/// Radio Browser, MusicBrainz + Cover Art Archive, and Local music) plus
+/// optional YouTube. Indie/non-mainstream catalogs are excluded from Search.
 final searchableProvidersProvider = Provider<List<SearchableMusicProvider>>((
   ref,
 ) {
@@ -34,11 +35,11 @@ final searchableProvidersProvider = Provider<List<SearchableMusicProvider>>((
   final config = ref.watch(museConfigProvider).value ?? const MuseConfig();
 
   return [
+    ITunesProvider(httpClient: httpClient),
+    DeezerProvider(httpClient: httpClient),
     RadioBrowserProvider(httpClient: httpClient),
     MusicBrainzProvider(httpClient: httpClient),
     LocalMusicProvider(store: localStore),
-    if (config.hasJamendoKey)
-      JamendoProvider(httpClient: httpClient, clientId: config.jamendoClientId),
     if (config.hasYoutubeKey)
       YouTubeProvider(httpClient: httpClient, apiKey: config.youtubeApiKey),
   ];
@@ -247,12 +248,23 @@ class SearchNotifier extends Notifier<SearchState> {
     }
 
     try {
+      Set<MusicProviderType>? enabled;
+      if (state.providerFilter != null) {
+        enabled = {state.providerFilter!};
+      } else if (!saveHistory) {
+        // Protect YouTube's 100/day free search quota during typing debounce;
+        // YouTube runs cleanly once the user submits/presses Enter.
+        final active = ref.read(searchableProvidersProvider);
+        enabled = {
+          for (final p in active)
+            if (p.providerType != MusicProviderType.youtube) p.providerType,
+        };
+      }
+
       final query = SearchQuery(
         text: trimmed,
         entityType: state.entityFilter,
-        enabledProviders: state.providerFilter != null
-            ? {state.providerFilter!}
-            : null,
+        enabledProviders: enabled,
       );
       final results = await ref
           .read(unifiedSearchRepositoryProvider)

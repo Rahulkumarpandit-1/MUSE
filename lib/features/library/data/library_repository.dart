@@ -841,19 +841,27 @@ class LibraryRepository {
   // ── Row Mappers ────────────────────────────────────────────────────────
 
   TrackSource _sourceFromRow(Map<String, Object?> row) {
+    final providerType = MusicProviderType.fromId(
+      row['provider_type']! as String,
+    );
+    final licenseName = row['license_name'] as String?;
     return TrackSource(
-      providerType: MusicProviderType.fromId(row['provider_type']! as String),
+      providerType: providerType,
       providerTrackId: row['provider_track_id']! as String,
       availability: PlaybackAvailability.fromName(
         row['availability']! as String,
       ),
       streamUrl: row['stream_url'] as String?,
       externalUrl: row['external_url'] as String?,
-      licenseName: row['license_name'] as String?,
+      licenseName: licenseName,
       attributionText: row['attribution_text'] as String?,
       bitrateKbps: row['bitrate_kbps'] as int?,
       supportsBackgroundPlayback:
           (row['supports_background_playback'] as int? ?? 0) == 1,
+      isPreviewClip:
+          providerType == MusicProviderType.deezer ||
+          providerType == MusicProviderType.itunes ||
+          licenseName == '30s Preview',
     );
   }
 

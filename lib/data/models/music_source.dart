@@ -4,6 +4,9 @@ import '../../core/theme/muse_colors.dart';
 
 /// Supported music and metadata providers in MUSE.
 enum MusicProviderType {
+  itunes(id: 'itunes', displayName: 'iTunes', accentColor: Color(0xFFFA586A)),
+  deezer(id: 'deezer', displayName: 'Deezer', accentColor: Color(0xFF4CA8E0)),
+  audius(id: 'audius', displayName: 'Audius', accentColor: Color(0xFFAF6CF5)),
   jamendo(
     id: 'jamendo',
     displayName: 'Jamendo',
@@ -92,6 +95,7 @@ class TrackSource {
     this.attributionText,
     this.bitrateKbps,
     this.supportsBackgroundPlayback = false,
+    this.isPreviewClip = false,
   });
 
   final MusicProviderType providerType;
@@ -108,6 +112,10 @@ class TrackSource {
   /// metadata-only records).
   final bool supportsBackgroundPlayback;
 
+  /// True for official 30-second catalog previews (e.g. Deezer public search)
+  /// so MUSE labels them transparently and prefers full-length tracks first.
+  final bool isPreviewClip;
+
   bool get isPlayable => availability.isPlayable;
 
   String get sourceKey => '${providerType.id}:$providerTrackId';
@@ -122,6 +130,7 @@ class TrackSource {
     String? attributionText,
     int? bitrateKbps,
     bool? supportsBackgroundPlayback,
+    bool? isPreviewClip,
   }) {
     return TrackSource(
       providerType: providerType ?? this.providerType,
@@ -134,6 +143,7 @@ class TrackSource {
       bitrateKbps: bitrateKbps ?? this.bitrateKbps,
       supportsBackgroundPlayback:
           supportsBackgroundPlayback ?? this.supportsBackgroundPlayback,
+      isPreviewClip: isPreviewClip ?? this.isPreviewClip,
     );
   }
 
@@ -150,7 +160,8 @@ class TrackSource {
           licenseName == other.licenseName &&
           attributionText == other.attributionText &&
           bitrateKbps == other.bitrateKbps &&
-          supportsBackgroundPlayback == other.supportsBackgroundPlayback;
+          supportsBackgroundPlayback == other.supportsBackgroundPlayback &&
+          isPreviewClip == other.isPreviewClip;
 
   @override
   int get hashCode => Object.hash(
@@ -163,5 +174,6 @@ class TrackSource {
     attributionText,
     bitrateKbps,
     supportsBackgroundPlayback,
+    isPreviewClip,
   );
 }

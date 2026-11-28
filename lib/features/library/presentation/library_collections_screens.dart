@@ -14,6 +14,7 @@ import '../../../shared/widgets/track_list_tile.dart';
 import '../../player/domain/playback_models.dart';
 import '../../player/presentation/player_controller.dart';
 import '../../playlists/presentation/playlist_dialogs.dart';
+import '../../radio/presentation/radio_controller.dart';
 import '../../search/presentation/search_providers.dart';
 import '../domain/library_models.dart';
 import 'library_controller.dart';
@@ -168,7 +169,12 @@ class LikedTracksScreen extends ConsumerWidget {
               ].join(' · '),
               accentColor:
                   primary?.providerType.accentColor ?? MuseColors.primary,
-              sourceLabel: primary?.providerType.displayName ?? 'Metadata',
+              imageUrl: track.artworkUrl,
+              sourceLabel: primary == null
+                  ? 'Metadata'
+                  : primary.isPreviewClip
+                  ? '30s Preview'
+                  : primary.providerType.displayName,
               sourceColor:
                   primary?.providerType.accentColor ?? MuseColors.tertiary,
               isPlayable: track.isPlayable,
@@ -326,6 +332,23 @@ class FollowedArtistsScreen extends ConsumerWidget {
                       label: artist.providerType.displayName,
                       accentColor: artist.providerType.accentColor,
                       compact: true,
+                    ),
+                    IconButton(
+                      icon: const Icon(
+                        Icons.radio_rounded,
+                        color: MuseColors.primary,
+                      ),
+                      tooltip: 'Start Artist Radio',
+                      onPressed: () {
+                        ref
+                            .read(radioControllerProvider.notifier)
+                            .startArtistRadio(
+                              artist.name,
+                              genres: artist.genres,
+                              country: artist.country,
+                            );
+                        context.go(RoutePaths.radio);
+                      },
                     ),
                     IconButton(
                       icon: const Icon(

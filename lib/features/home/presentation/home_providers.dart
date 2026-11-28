@@ -15,3 +15,16 @@ class HomeFilterNotifier extends Notifier<String> {
 final homeFilterProvider = NotifierProvider<HomeFilterNotifier, String>(
   HomeFilterNotifier.new,
 );
+
+/// Tracks whether the optional YouTube API key banner on Home was dismissed.
+class HomeBannerDismissedNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void dismiss() => state = true;
+}
+
+final homeBannerDismissedProvider =
+    NotifierProvider<HomeBannerDismissedNotifier, bool>(
+      HomeBannerDismissedNotifier.new,
+    );

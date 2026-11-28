@@ -4,7 +4,7 @@ A personal music streaming and discovery application built with Flutter,
 inspired by modern music players but with its own identity and a focus
 on intelligent discovery and personalized listening.
 
-> **Status: Phase 6 — Library, Favorites, Playlists & SQLite Persistence** ✅
+> **Status: Phase 7 — Radio & Global Discovery** ✅
 
 ---
 
@@ -60,10 +60,15 @@ lib/
 │   └── utils/                   # General helpers
 ├── features/
 │   ├── home/
-│   │   ├── data/                # Phase 2 isolated mock Home catalog
-│   │   └── presentation/        # Home screen & filter state
-│   ├── search/presentation/     # Unified search UI & debounced state
-│   ├── radio/presentation/      # Radio screen
+│   │   ├── data/                # Global English Pop & R&B Home catalog
+│   │   └── presentation/        # Home screen, live discovery controller & filter state
+│   ├── indie/
+│   │   └── presentation/        # Dedicated Jamendo Indie & Creative Commons screen
+│   ├── search/presentation/     # Unified search UI, quota guard & debounced state
+│   ├── radio/
+│   │   ├── data/                # RadioDiscoveryService (Radio Browser + Artist Radio)
+│   │   ├── domain/              # RadioMode, RadioDiscoveryPresets, GeneratedRadioMix
+│   │   └── presentation/        # RadioController & interactive RadioScreen
 │   ├── library/
 │   │   ├── data/                # LibraryRepository (normalized SQLite queries)
 │   │   ├── domain/              # Playlist, history, saved album/artist/station models
@@ -80,7 +85,7 @@ lib/
 ├── data/
 │   ├── models/                  # Track, Artist, Album, RadioStation, Lyrics, SearchQuery
 │   ├── repositories/            # UnifiedSearchRepository & LyricsRepository
-│   ├── providers/               # Radio Browser, MusicBrainz, Jamendo, YouTube, Local & Lyrics adapters
+│   ├── providers/               # Deezer, Audius, YouTube, Radio Browser, MusicBrainz + CAA, Jamendo, Local & Lyrics adapters
 │   └── services/                # App services
 └── shared/
     ├── state/                   # App providers & config/local library notifiers
@@ -115,8 +120,9 @@ flutter pub get
 # Accept Android licenses (if not already)
 flutter doctor --android-licenses
 
-# Optional API keys at build/run time (never committed to source control)
-flutter run -d android --dart-define=JAMENDO_CLIENT_ID=your_id --dart-define=YOUTUBE_API_KEY=your_key
+# Deezer, Audius, Radio Browser, MusicBrainz + Cover Art Archive, and Lyrics work without any API key!
+# Optional YouTube Data API v3 key (or Jamendo Client ID) can be added in Settings at runtime or passed via --dart-define:
+flutter run -d android --dart-define=YOUTUBE_API_KEY=your_key --dart-define=JAMENDO_CLIENT_ID=your_id
 
 # Run on Windows (requires Visual Studio with C++ workload)
 flutter run -d windows
@@ -140,8 +146,8 @@ flutter test
 | 4     | Provider integrations + multi-provider lyrics fallback | ✅ Complete |
 | 5     | Music player & playback state management | ✅ Complete |
 | 6     | Library, favorites, playlists & history | ✅ Complete |
-| 7     | Radio & discovery | 🔲 Next |
-| 8     | Recommendation engine | 🔲 |
+| 7     | Radio & discovery | ✅ Complete |
+| 8     | Recommendation engine | 🔲 Next |
 | 9     | Optional Supabase synchronization | 🔲 |
 | 10    | Testing, optimization & final polish | 🔲 |
 
@@ -161,10 +167,12 @@ MUSE uses a fully custom dark theme built on Material 3:
 
 | Provider | Purpose | Auth / Status |
 | -------- | ------- | ------------- |
-| Radio Browser | Internet radio discovery | Free, no key required (Live) |
-| MusicBrainz | Rate-limited (1 req/s) artist/album metadata | Free, no key required (Live) |
-| Jamendo | Creative Commons music discovery & streams | Free `client_id` required |
-| YouTube | Official Data API v3 search + embedded player metadata | Google Cloud API key required |
+| Apple iTunes | Global mainstream singer search, Top Charts, 600×600 covers & 30s AAC previews | Free, no key required (Live) |
+| Deezer | Additional mainstream singer search & 30s MP3 previews where regionally available | Free, no key required (Live) |
+| YouTube | Optional Data API v3 full music videos & embedded playback | Free Google Cloud API key (optional) |
+| Radio Browser | Global live internet radio stations & mood streams | Free, no key required (Live) |
+| MusicBrainz + Cover Art Archive | Rate-limited (1 req/s) artist/album metadata + official front artwork | Free, no key required (Live) |
+| Jamendo (Indie & CC) | Dedicated Creative Commons section (`/library/indie`, separated from main Home) | Optional `client_id` |
 | Local files | Audio file & folder import + ID3/Vorbis metadata | On-device (Live) |
 | Lyrics (3-Stage Chain) | Embedded tags → LRCLIB (synced/plain) → lyrics.ovh fallback | Free, no key required (Live) |
 

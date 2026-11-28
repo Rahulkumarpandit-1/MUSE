@@ -7,6 +7,7 @@ import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/source_badge.dart';
+import 'api_keys_dialog.dart';
 
 /// Settings screen showing live provider configuration status, local API
 /// key configuration (never hardcoded), and local library import actions.
@@ -18,89 +19,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
-  Future<void> _showApiKeysDialog(MuseConfig currentConfig) async {
-    final jamendoCtrl = TextEditingController(
-      text: currentConfig.jamendoFromEnv ? '' : currentConfig.jamendoClientId,
-    );
-    final youtubeCtrl = TextEditingController(
-      text: currentConfig.youtubeFromEnv ? '' : currentConfig.youtubeApiKey,
-    );
-
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: MuseColors.surface,
-        title: const Text('Provider API Keys'),
-        content: SizedBox(
-          width: 420,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Keys are optional and stored only locally on your device (never committed to source control). Radio Browser, MusicBrainz, Local Music, and Lyrics work without any keys.',
-                style: Theme.of(ctx).textTheme.bodySmall,
-              ),
-              const SizedBox(height: MuseSpacing.lg),
-              TextField(
-                controller: jamendoCtrl,
-                enabled: !currentConfig.jamendoFromEnv,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: 'Jamendo Client ID',
-                  hintText: currentConfig.jamendoFromEnv
-                      ? 'Provided via --dart-define'
-                      : 'Free client_id from devportal.jamendo.com',
-                ),
-              ),
-              const SizedBox(height: MuseSpacing.md),
-              TextField(
-                controller: youtubeCtrl,
-                enabled: !currentConfig.youtubeFromEnv,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: 'YouTube Data API v3 Key',
-                  hintText: currentConfig.youtubeFromEnv
-                      ? 'Provided via --dart-define'
-                      : 'Optional Google Cloud API key',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Save Locally'),
-          ),
-        ],
-      ),
-    );
-
-    if (saved == true) {
-      await ref
-          .read(museConfigProvider.notifier)
-          .saveLocalKeys(
-            jamendoClientId: jamendoCtrl.text,
-            youtubeApiKey: youtubeCtrl.text,
-          );
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(content: Text('Saved API configuration locally.')),
-          );
-      }
-    }
-
-    jamendoCtrl.dispose();
-    youtubeCtrl.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
@@ -120,6 +38,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             title: 'Music Providers (Phase 4 Live)',
             children: [
               const _SettingsRow(
+                icon: Icons.music_note_rounded,
+                title: 'Apple iTunes (Global Singers & 30s Previews)',
+                subtitle:
+                    'Mainstream singers, albums, 600×600 art & M4A previews · works worldwide key-free',
+                badgeLabel: 'Live · Keyless',
+                badgeColor: MuseColors.success,
+              ),
+              const _SettingsRow(
+                icon: Icons.album_rounded,
+                title: 'Deezer Catalog (Regional Previews)',
+                subtitle:
+                    'Additional mainstream catalog where regionally available · no key required',
+                badgeLabel: 'Live · Keyless',
+                badgeColor: MuseColors.success,
+              ),
+              const _SettingsRow(
                 icon: Icons.radio_rounded,
                 title: 'Radio Browser',
                 subtitle: 'Live global stations · no API key required',
@@ -128,8 +62,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               const _SettingsRow(
                 icon: Icons.album_outlined,
-                title: 'MusicBrainz',
-                subtitle: 'Rate-limited 1 req/s metadata with TTL cache',
+                title: 'MusicBrainz + Cover Art Archive',
+                subtitle:
+                    'Rate-limited 1 req/s metadata & album covers · no key required',
                 badgeLabel: 'Live · Cached',
                 badgeColor: MuseColors.success,
               ),
@@ -144,28 +79,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ref.read(localLibraryProvider.notifier).importAudioFiles(),
               ),
               _SettingsRow(
-                icon: Icons.library_music_outlined,
-                title: 'Jamendo',
-                subtitle: 'Licensed Creative Commons discovery & streams',
-                badgeLabel: config.hasJamendoKey
-                    ? 'Configured'
-                    : 'Needs Client ID',
-                badgeColor: config.hasJamendoKey
-                    ? MuseColors.success
-                    : MuseColors.warning,
-                onTap: () => _showApiKeysDialog(config),
-              ),
-              _SettingsRow(
                 icon: Icons.play_circle_outline_rounded,
                 title: 'YouTube Data API v3',
-                subtitle: 'Authorized search + official embedded player',
+                subtitle:
+                    'Optional: paste AIza... key from Google Cloud → Credentials for full videos',
                 badgeLabel: config.hasYoutubeKey
                     ? 'Configured'
-                    : 'Needs API Key',
+                    : 'Optional Key',
                 badgeColor: config.hasYoutubeKey
                     ? MuseColors.success
-                    : MuseColors.warning,
-                onTap: () => _showApiKeysDialog(config),
+                    : MuseColors.textSecondary,
+                onTap: () => showApiKeysDialog(context, ref),
+              ),
+              _SettingsRow(
+                icon: Icons.eco_outlined,
+                title: 'Jamendo (Indie & CC Section)',
+                subtitle: 'Creative Commons audio only (kept out of main Home)',
+                badgeLabel: config.hasJamendoKey
+                    ? 'Configured'
+                    : 'Optional Key',
+                badgeColor: config.hasJamendoKey
+                    ? MuseColors.success
+                    : MuseColors.textSecondary,
+                onTap: () => showApiKeysDialog(context, ref),
               ),
             ],
           ),
@@ -173,9 +109,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton.icon(
-              onPressed: () => _showApiKeysDialog(config),
+              onPressed: () => showApiKeysDialog(context, ref),
               icon: const Icon(Icons.key_rounded, size: 18),
-              label: const Text('Configure Jamendo / YouTube Keys'),
+              label: const Text('Configure YouTube & Jamendo Keys'),
             ),
           ),
           const SizedBox(height: MuseSpacing.xl),
@@ -200,7 +136,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 icon: Icons.audiotrack_rounded,
                 title: 'Audio Playback Engine (just_audio + audio_service)',
                 subtitle:
-                    'Active for Jamendo, Radio Browser & Local audio; official embed for YouTube',
+                    'Active for iTunes/Deezer previews, Radio & Local audio; official embed for YouTube',
                 badgeLabel: 'Active',
                 badgeColor: MuseColors.success,
               ),
@@ -209,6 +145,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 title: 'SQLite Personal Library & History',
                 subtitle:
                     'Normalized local storage for likes, playlists, albums, artists & history',
+                badgeLabel: 'Active',
+                badgeColor: MuseColors.success,
+              ),
+              _SettingsRow(
+                icon: Icons.radio_rounded,
+                title: 'Radio & Discovery Engine',
+                subtitle:
+                    'Artist radio, genre/language/country radio & Radio Browser stations',
                 badgeLabel: 'Active',
                 badgeColor: MuseColors.success,
               ),
@@ -236,7 +180,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 icon: Icons.info_outline_rounded,
                 title: '${AppStrings.appName} v${AppStrings.appVersion}',
                 subtitle:
-                    'Phase 6 — SQLite library, favorites, playlists & listening history',
+                    'Phase 7 — Artist, genre, language, country radio & live stations',
                 badgeLabel: 'Active',
                 badgeColor: MuseColors.success,
               ),

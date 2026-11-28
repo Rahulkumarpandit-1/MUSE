@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:shimmer/shimmer.dart';
 
+import '../../../core/config/app_config.dart';
+import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
 import '../../../data/models/album.dart';
@@ -10,6 +13,7 @@ import '../../../data/models/music_source.dart';
 import '../../../data/models/radio_station.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
+import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/lyrics_sheet.dart';
 import '../../../shared/widgets/media_card.dart';
 import '../../../shared/widgets/muse_artwork.dart';
@@ -333,7 +337,11 @@ class _SearchFilterSection extends StatelessWidget {
                 selected: providerFilter == null,
                 onTap: () => onSelectProvider(null),
               ),
-              for (final provider in MusicProviderType.values) ...[
+              for (final provider in MusicProviderType.values.where(
+                (p) =>
+                    p != MusicProviderType.jamendo &&
+                    p != MusicProviderType.audius,
+              )) ...[
                 const SizedBox(width: MuseSpacing.sm),
                 _ProviderChip(
                   label: provider.displayName,
@@ -429,71 +437,93 @@ class _IdleSearchBody extends StatelessWidget {
   final void Function(SearchEntityType entity, String? suggestedQuery)
   onSelectCategory;
 
-  static const _quickTags = ['Jazz', 'Ambient', 'Japan', 'French', 'Nordic'];
+  static const _quickTags = [
+    'The Weeknd',
+    'Dua Lipa',
+    'SZA',
+    'Billie Eilish',
+    'Pop',
+    'R&B',
+    'Jazz',
+  ];
 
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (history.isNotEmpty) ...[
-          MuseSectionHeader(
-            title: 'Recent Searches',
-            actionLabel: 'Clear all',
-            onAction: onClearHistory,
-          ),
-          const SizedBox(height: MuseSpacing.md),
-          Wrap(
-            spacing: MuseSpacing.sm,
-            runSpacing: MuseSpacing.sm,
-            children: history.map((term) {
-              return InputChip(
-                label: Text(term),
-                avatar: const Icon(
-                  Icons.history_rounded,
-                  size: 16,
-                  color: MuseColors.textTertiary,
-                ),
-                onPressed: () => onSelectQuery(term),
-                onDeleted: () => onRemoveHistory(term),
-                deleteIconColor: MuseColors.textTertiary,
-                backgroundColor: MuseColors.surfaceVariant,
-                side: const BorderSide(color: MuseColors.borderSubtle),
-                labelStyle: textTheme.bodySmall?.copyWith(
-                  color: MuseColors.textPrimary,
-                ),
-              );
-            }).toList(),
-          ),
-          const SizedBox(height: MuseSpacing.xxl),
-        ],
-        Text('Quick Discovery', style: textTheme.titleLarge),
-        const SizedBox(height: MuseSpacing.sm),
-        Text(
-          'Search live Radio Browser, MusicBrainz, and Local music—plus Jamendo and YouTube when configured in Settings.',
-          style: textTheme.bodySmall,
-        ),
-        const SizedBox(height: MuseSpacing.md),
-        Wrap(
-          spacing: MuseSpacing.sm,
-          runSpacing: MuseSpacing.sm,
-          children: _quickTags.map((tag) {
-            return ActionChip(
-              label: Text(tag),
-              onPressed: () => onSelectQuery(tag),
-              backgroundColor: MuseColors.surfaceVariant,
-              side: const BorderSide(color: MuseColors.borderSubtle),
-              labelStyle: textTheme.labelMedium,
-            );
-          }).toList(),
-        ),
-        const SizedBox(height: MuseSpacing.xxl),
-        Text('Browse by Category', style: textTheme.titleLarge),
-        const SizedBox(height: MuseSpacing.lg),
-        _CategoryGrid(onSelectCategory: onSelectCategory),
-      ],
+    return Consumer(
+      builder: (context, ref, _) {
+        final config =
+            ref.watch(museConfigProvider).value ?? const MuseConfig();
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (history.isNotEmpty) ...[
+              MuseSectionHeader(
+                title: 'Recent Searches',
+                actionLabel: 'Clear all',
+                onAction: onClearHistory,
+              ),
+              const SizedBox(height: MuseSpacing.md),
+              Wrap(
+                spacing: MuseSpacing.sm,
+                runSpacing: MuseSpacing.sm,
+                children: history.map((term) {
+                  return InputChip(
+                    label: Text(term),
+                    avatar: const Icon(
+                      Icons.history_rounded,
+                      size: 16,
+                      color: MuseColors.textTertiary,
+                    ),
+                    onPressed: () => onSelectQuery(term),
+                    onDeleted: () => onRemoveHistory(term),
+                    deleteIconColor: MuseColors.textTertiary,
+                    backgroundColor: MuseColors.surfaceVariant,
+                    side: const BorderSide(color: MuseColors.borderSubtle),
+                    labelStyle: textTheme.bodySmall?.copyWith(
+                      color: MuseColors.textPrimary,
+                    ),
+                  );
+                }).toList(),
+              ),
+              const SizedBox(height: MuseSpacing.xxl),
+            ],
+            Text('Quick Discovery', style: textTheme.titleLarge),
+            const SizedBox(height: MuseSpacing.sm),
+            Text(
+              'Search mainstream singers (Apple iTunes & Deezer), Radio Browser, MusicBrainz artwork, Local music, and press Enter for full YouTube songs${config.hasYoutubeKey ? "" : " (configure key in Settings)"}.',
+              style: textTheme.bodySmall,
+            ),
+            const SizedBox(height: MuseSpacing.md),
+            Wrap(
+              spacing: MuseSpacing.sm,
+              runSpacing: MuseSpacing.sm,
+              children: _quickTags.map((tag) {
+                return ActionChip(
+                  label: Text(tag),
+                  onPressed: () => onSelectQuery(tag),
+                  backgroundColor: MuseColors.surfaceVariant,
+                  side: const BorderSide(color: MuseColors.borderSubtle),
+                  labelStyle: textTheme.labelMedium,
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: MuseSpacing.xxl),
+            Text('Browse by Category', style: textTheme.titleLarge),
+            const SizedBox(height: MuseSpacing.lg),
+            _CategoryGrid(onSelectCategory: onSelectCategory),
+            const SizedBox(height: MuseSpacing.xl),
+            OutlinedButton.icon(
+              onPressed: () => context.push(RoutePaths.libraryIndie),
+              icon: const Icon(Icons.eco_outlined, size: 18),
+              label: const Text(
+                'Browse Dedicated Indie & Creative Commons (Jamendo)',
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
@@ -859,11 +889,14 @@ class _SearchResultsBody extends StatelessWidget {
   Widget _buildTrackRow(BuildContext context, Track track) {
     final primary = track.primarySource;
     final extraSourceCount = track.sources.length - 1;
-    final sourceLabel = primary == null
+    final baseLabel = primary == null
         ? 'Unknown'
-        : extraSourceCount > 0
-        ? '${primary.providerType.displayName} +$extraSourceCount'
+        : primary.isPreviewClip
+        ? '30s Preview'
         : primary.providerType.displayName;
+    final sourceLabel = extraSourceCount > 0
+        ? '$baseLabel +$extraSourceCount'
+        : baseLabel;
 
     final subtitleParts = [
       track.artistName,
@@ -882,6 +915,7 @@ class _SearchResultsBody extends StatelessWidget {
       isPlaying: isPlaying,
       isLiked: isLiked(track.id),
       duration: track.duration,
+      imageUrl: track.artworkUrl,
       fallbackIcon: primary?.providerType == MusicProviderType.youtube
           ? Icons.ondemand_video_rounded
           : primary?.isPlayable == false
@@ -903,6 +937,7 @@ class _SearchResultsBody extends StatelessWidget {
         if (artist.country != null) artist.country!,
       ].join(' · '),
       accentColor: artist.providerType.accentColor,
+      imageUrl: artist.artworkUrl,
       monogram: artist.initials,
       isCircular: true,
       sourceLabel: artist.providerType.displayName,
@@ -920,6 +955,7 @@ class _SearchResultsBody extends StatelessWidget {
         if (album.releaseYear != null) '${album.releaseYear}',
       ].join(' · '),
       accentColor: album.providerType.accentColor,
+      imageUrl: album.artworkUrl,
       fallbackIcon: Icons.album_rounded,
       badgeLabel: album.availability == PlaybackAvailability.metadataOnly
           ? 'METADATA'
@@ -967,6 +1003,7 @@ class _StationResultTile extends StatelessWidget {
             MuseArtwork(
               size: 46,
               accentColor: radioColor,
+              imageUrl: station.artworkUrl,
               fallbackIcon: Icons.radio_rounded,
               borderRadius: MuseSpacing.borderRadiusSm,
             ),

@@ -497,7 +497,7 @@ class _DesktopPlayerBar extends StatelessWidget {
                   children: [
                     if (item != null)
                       SourceBadge(
-                        label: item.providerType.displayName,
+                        label: item.displaySourceLabel,
                         accentColor: item.providerType.accentColor,
                         compact: true,
                       ),

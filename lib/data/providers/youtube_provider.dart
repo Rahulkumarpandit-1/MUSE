@@ -1,5 +1,6 @@
 import '../../core/errors/app_failure.dart';
 import '../../core/network/muse_http_client.dart';
+import '../models/artist.dart';
 import '../models/music_source.dart';
 import '../models/search_models.dart';
 import '../models/track.dart';
@@ -15,7 +16,7 @@ class YouTubeProvider implements SearchableMusicProvider {
   YouTubeProvider({required this.httpClient, required this.apiKey});
 
   static const String _host = 'www.googleapis.com';
-  static const Duration _cacheTtl = Duration(minutes: 15);
+  static const Duration _cacheTtl = Duration(minutes: 30);
 
   final MuseHttpClient httpClient;
   final String apiKey;
@@ -36,8 +37,11 @@ class YouTubeProvider implements SearchableMusicProvider {
     final wantsTracks =
         query.entityType == SearchEntityType.all ||
         query.entityType == SearchEntityType.tracks;
+    final wantsArtists =
+        query.entityType == SearchEntityType.all ||
+        query.entityType == SearchEntityType.artists;
 
-    if (!isConfigured || !wantsTracks || query.isEmpty) {
+    if (!isConfigured || (!wantsTracks && !wantsArtists) || query.isEmpty) {
       return ProviderSearchOutcome(providerType: providerType);
     }
 
@@ -76,6 +80,7 @@ class YouTubeProvider implements SearchableMusicProvider {
     }
 
     final tracks = <Track>[];
+    final artistsByKey = <String, Artist>{};
     final videoIds = <String>[];
 
     for (final item in items) {
@@ -87,39 +92,60 @@ class YouTubeProvider implements SearchableMusicProvider {
       }
 
       final videoId = (idObj['videoId'] as String?)?.trim() ?? '';
-      final title = _decodeHtmlEntities(
+      final rawTitle = _decodeHtmlEntities(
         (snippet['title'] as String?)?.trim() ?? '',
       );
-      if (videoId.isEmpty || title.isEmpty) continue;
+      if (videoId.isEmpty || rawTitle.isEmpty) continue;
 
-      final channelTitle = _decodeHtmlEntities(
-        (snippet['channelTitle'] as String?)?.trim() ?? 'YouTube Creator',
+      final channelTitle = _cleanChannelTitle(
+        _decodeHtmlEntities(
+          (snippet['channelTitle'] as String?)?.trim() ?? 'YouTube Creator',
+        ),
       );
+      final channelId = (snippet['channelId'] as String?)?.trim() ?? videoId;
+      final parsed = _extractSingerAndTitle(rawTitle, channelTitle);
       final artworkUrl = _extractThumbnailUrl(snippet['thumbnails']);
       final publishedAt = (snippet['publishedAt'] as String?)?.trim();
 
-      videoIds.add(videoId);
-      tracks.add(
-        Track(
-          id: 'yt_vid_$videoId',
-          title: title,
-          artistName: channelTitle,
-          artworkUrl: artworkUrl,
-          releaseYear: publishedAt != null && publishedAt.length >= 4
-              ? int.tryParse(publishedAt.substring(0, 4))
-              : null,
-          sources: [
-            TrackSource(
-              providerType: providerType,
-              providerTrackId: videoId,
-              availability: PlaybackAvailability.embeddedPlayer,
-              externalUrl: 'https://www.youtube.com/watch?v=$videoId',
-              attributionText: 'Official YouTube IFrame Player',
-              supportsBackgroundPlayback: false,
-            ),
-          ],
-        ),
-      );
+      if (wantsArtists) {
+        final artistKey = parsed.artist.toLowerCase();
+        artistsByKey.putIfAbsent(
+          artistKey,
+          () => Artist(
+            id: 'yt_art_${channelId.isNotEmpty ? channelId : artistKey.hashCode}',
+            name: parsed.artist,
+            providerType: providerType,
+            providerArtistId: channelId,
+            artworkUrl: artworkUrl,
+            disambiguation: 'YouTube Music Channel',
+          ),
+        );
+      }
+
+      if (wantsTracks) {
+        videoIds.add(videoId);
+        tracks.add(
+          Track(
+            id: 'yt_vid_$videoId',
+            title: parsed.title,
+            artistName: parsed.artist,
+            artworkUrl: artworkUrl,
+            releaseYear: publishedAt != null && publishedAt.length >= 4
+                ? int.tryParse(publishedAt.substring(0, 4))
+                : null,
+            sources: [
+              TrackSource(
+                providerType: providerType,
+                providerTrackId: videoId,
+                availability: PlaybackAvailability.embeddedPlayer,
+                externalUrl: 'https://www.youtube.com/watch?v=$videoId',
+                attributionText: 'Official YouTube IFrame Player',
+                supportsBackgroundPlayback: false,
+              ),
+            ],
+          ),
+        );
+      }
     }
 
     // Best-effort lookup of video durations via `videos.list` (1 quota unit).
@@ -138,7 +164,42 @@ class YouTubeProvider implements SearchableMusicProvider {
     return ProviderSearchOutcome(
       providerType: providerType,
       tracks: tracks,
+      artists: artistsByKey.values.toList(),
       latency: stopwatch.elapsed,
+    );
+  }
+
+  String _cleanChannelTitle(String channel) {
+    return channel
+        .replaceFirst(RegExp(r'\s*-\s*Topic$', caseSensitive: false), '')
+        .replaceFirst(RegExp(r'\s*VEVO$', caseSensitive: false), '')
+        .trim();
+  }
+
+  /// Splits common `"Singer - Song Title (Official Video)"` uploads cleanly so
+  /// YouTube tracks merge smoothly with Deezer/MusicBrainz metadata.
+  ({String artist, String title}) _extractSingerAndTitle(
+    String rawTitle,
+    String channelFallback,
+  ) {
+    final cleanedTitle = rawTitle
+        .replaceAll(
+          RegExp(
+            r'\s*[\(\[](Official\s+(Music\s+)?Video|Official\s+Audio|Lyrics?|HD|4K)[\)\]]',
+            caseSensitive: false,
+          ),
+          '',
+        )
+        .trim();
+    final parts = cleanedTitle.split(' - ');
+    if (parts.length == 2 &&
+        parts[0].trim().isNotEmpty &&
+        parts[1].trim().isNotEmpty) {
+      return (artist: parts[0].trim(), title: parts[1].trim());
+    }
+    return (
+      artist: channelFallback.isEmpty ? 'YouTube Artist' : channelFallback,
+      title: cleanedTitle.isEmpty ? rawTitle : cleanedTitle,
     );
   }
 

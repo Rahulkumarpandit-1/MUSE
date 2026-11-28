@@ -1,9 +1,17 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_config.dart';
+import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
+import '../../../data/providers/deezer_provider.dart';
+import '../../../data/providers/itunes_provider.dart';
+import '../../../data/providers/youtube_provider.dart';
+import '../../../shared/state/app_providers.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_controller.dart';
 import '../data/audio_engine.dart';
@@ -18,6 +26,43 @@ final audioEngineProvider = Provider<AudioEngine>((ref) {
   ref.onDispose(engine.dispose);
   return engine;
 });
+
+/// Optional resolver that upgrades 30s preview clips to full-length YouTube
+/// embedded playback when a YouTube API key is configured.
+final previewToYoutubeResolverProvider =
+    Provider<Future<PlayableItem?> Function(PlayableItem)>((ref) {
+      return (PlayableItem item) async {
+        if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
+          return null;
+        }
+        final config = ref.read(museConfigProvider).value ?? const MuseConfig();
+        if (!config.hasYoutubeKey || !item.isPreviewClip || item.isYouTube) {
+          return null;
+        }
+        try {
+          final yt = YouTubeProvider(
+            httpClient: ref.read(museHttpClientProvider),
+            apiKey: config.youtubeApiKey,
+          );
+          final outcome = await yt.search(
+            SearchQuery(
+              text: '${item.title} ${item.artist} official audio'.trim(),
+              entityType: SearchEntityType.tracks,
+              limitPerProvider: 1,
+            ),
+          );
+          if (outcome.tracks.isEmpty) return null;
+          final ytTrack = outcome.tracks.first;
+          if (!ytTrack.isPlayable) return null;
+          final upgraded = PlayableItem.fromTrack(ytTrack);
+          return (item.artworkUrl != null && item.artworkUrl!.isNotEmpty)
+              ? upgraded.copyWith(artworkUrl: item.artworkUrl)
+              : upgraded;
+        } catch (_) {
+          return null;
+        }
+      };
+    });
 
 /// Central playback and queue state controller for MUSE.
 class PlayerNotifier extends Notifier<PlayerState> {
@@ -127,18 +172,32 @@ class PlayerNotifier extends Notifier<PlayerState> {
 
   /// Plays a single [item], optionally replacing the queue with [queue].
   Future<void> playItem(PlayableItem item, {List<PlayableItem>? queue}) async {
-    if (!item.isPlayable) {
+    var effectiveItem = item;
+    if (effectiveItem.isPreviewClip && !effectiveItem.isYouTube) {
+      final upgraded = await ref.read(previewToYoutubeResolverProvider)(
+        effectiveItem,
+      );
+      if (_disposed) return;
+      if (upgraded != null) {
+        effectiveItem = upgraded;
+      }
+    }
+
+    if (!effectiveItem.isPlayable) {
       state = state.copyWith(
         errorMessage:
-            '"${item.title}" has metadata only — no playable audio source.',
+            '"${effectiveItem.title}" has metadata only — no playable audio source.',
       );
       return;
     }
 
     final targetQueue = queue != null && queue.isNotEmpty
-        ? queue.where((e) => e.isPlayable).toList()
-        : _upsertIntoQueue(item);
-    final index = targetQueue.indexWhere((e) => e.id == item.id);
+        ? [
+            for (final e in queue.where((e) => e.isPlayable))
+              if (e.id == item.id) effectiveItem else e,
+          ]
+        : _upsertIntoQueue(effectiveItem);
+    final index = targetQueue.indexWhere((e) => e.id == effectiveItem.id);
     final safeIndex = index >= 0 ? index : 0;
 
     state = state.copyWith(
@@ -146,11 +205,36 @@ class PlayerNotifier extends Notifier<PlayerState> {
       currentIndex: safeIndex,
       position: Duration.zero,
       bufferedPosition: Duration.zero,
-      duration: item.duration ?? Duration.zero,
+      duration: effectiveItem.duration ?? Duration.zero,
       clearError: true,
     );
 
     await _startCurrentItem();
+  }
+
+  /// Attempts to upgrade the currently playing 30s preview clip to a
+  /// full-length official YouTube track when a YouTube API key is configured.
+  Future<bool> upgradeCurrentToYoutube() async {
+    final current = state.currentItem;
+    if (current == null || !current.isPreviewClip || current.isYouTube) {
+      return false;
+    }
+    final upgraded = await ref.read(previewToYoutubeResolverProvider)(current);
+    if (_disposed || upgraded == null || !upgraded.isPlayable) return false;
+
+    final updatedQueue = [
+      for (int i = 0; i < state.queue.length; i++)
+        if (i == state.currentIndex) upgraded else state.queue[i],
+    ];
+    state = state.copyWith(
+      queue: updatedQueue,
+      position: Duration.zero,
+      bufferedPosition: Duration.zero,
+      duration: upgraded.duration ?? Duration.zero,
+      clearError: true,
+    );
+    await _startCurrentItem();
+    return true;
   }
 
   /// Replaces the queue with [items] and begins playback at [startIndex].
@@ -206,6 +290,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
         clearError: true,
       );
       _startHistoryForItem(item);
+      unawaited(_enrichArtworkIfMissing(item));
       return;
     }
 
@@ -218,7 +303,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
         activeBackend: ActivePlayerBackend.none,
         status: PlaybackStatus.paused,
         errorMessage:
-            'Preview item "${item.title}" has no live stream URL. Search Radio Browser, Jamendo, or Local tracks for audio playback.',
+            'No live stream URL available for "${item.title}". Try searching iTunes, YouTube, Radio, or Local files.',
       );
       return;
     }
@@ -235,6 +320,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
       if (_disposed) return;
       state = state.copyWith(status: PlaybackStatus.playing);
       _startHistoryForItem(item);
+      unawaited(_enrichArtworkIfMissing(item));
     } catch (_) {
       if (_disposed) return;
       state = state.copyWith(
@@ -242,6 +328,40 @@ class PlayerNotifier extends Notifier<PlayerState> {
         errorMessage:
             'Unable to play "${item.title}" from ${item.providerType.displayName}.',
       );
+    }
+  }
+
+  Future<void> _enrichArtworkIfMissing(PlayableItem item) async {
+    if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) return;
+    if (item.artworkUrl != null && item.artworkUrl!.isNotEmpty) return;
+    if (item.title.trim().isEmpty) return;
+
+    try {
+      final client = ref.read(museHttpClientProvider);
+      final q = '${item.title} ${item.artist}'.trim();
+      var matches = await ITunesProvider(
+        httpClient: client,
+      ).searchTracks(q, limit: 1);
+      if (matches.isEmpty) {
+        matches = await DeezerProvider(
+          httpClient: client,
+        ).searchTracks(q, limit: 1);
+      }
+      if (_disposed || matches.isEmpty) return;
+      final art = matches.first.artworkUrl;
+      if (art == null || art.isEmpty) return;
+
+      final updatedQueue = [
+        for (final q in state.queue)
+          if (q.id == item.id &&
+              (q.artworkUrl == null || q.artworkUrl!.isEmpty))
+            q.copyWith(artworkUrl: art)
+          else
+            q,
+      ];
+      state = state.copyWith(queue: updatedQueue);
+    } catch (_) {
+      // Non-critical artwork enrichment; tonal artwork stays as fallback.
     }
   }
 

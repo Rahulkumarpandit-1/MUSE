@@ -166,13 +166,27 @@ class RadioBrowserProvider
           codec: _nonEmpty(item['codec']),
           bitrateKbps: (bitrate != null && bitrate > 0) ? bitrate : null,
           homepageUrl: _nonEmpty(item['homepage']),
-          artworkUrl: _nonEmpty(item['favicon']),
+          artworkUrl: _sanitizeArtworkUrl(item['favicon']),
           votes: votes,
           isPlayable: hasValidScheme && checkHealthy,
         ),
       );
     }
     return stations;
+  }
+
+  String? _sanitizeArtworkUrl(Object? raw) {
+    final url = _nonEmpty(raw);
+    if (url == null) return null;
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      return null;
+    }
+    // Android BitmapFactory/CachedNetworkImage cannot decode inline SVGs.
+    if (uri.path.toLowerCase().endsWith('.svg')) return null;
+    return url;
   }
 
   String? _nonEmpty(Object? value) {

@@ -15,6 +15,7 @@ import '../../../shared/widgets/source_badge.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_controller.dart';
 import '../../playlists/presentation/playlist_dialogs.dart';
+import '../../settings/presentation/api_keys_dialog.dart';
 import '../domain/playback_models.dart';
 import 'player_controller.dart';
 import 'queue_sheet.dart';
@@ -315,7 +316,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                         runSpacing: MuseSpacing.xs,
                         children: [
                           SourceBadge(
-                            label: item.providerType.displayName,
+                            label: item.displaySourceLabel,
                             accentColor: item.providerType.accentColor,
                             compact: true,
                           ),
@@ -333,6 +334,52 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                               label: item.licenseName!,
                               accentColor: MuseColors.primary,
                               compact: true,
+                            ),
+                          if (item.isPreviewClip && !item.isYouTube)
+                            Builder(
+                              builder: (context) {
+                                final hasYt =
+                                    ref
+                                        .watch(museConfigProvider)
+                                        .value
+                                        ?.hasYoutubeKey ??
+                                    false;
+                                return InkWell(
+                                  borderRadius: MuseSpacing.borderRadiusRound,
+                                  onTap: () async {
+                                    if (!hasYt) {
+                                      await showApiKeysDialog(context, ref);
+                                      if (!context.mounted) return;
+                                    }
+                                    final switched = await notifier
+                                        .upgradeCurrentToYoutube();
+                                    if (!switched &&
+                                        context.mounted &&
+                                        (ref
+                                                .read(museConfigProvider)
+                                                .value
+                                                ?.hasYoutubeKey ??
+                                            false)) {
+                                      ScaffoldMessenger.of(context)
+                                        ..hideCurrentSnackBar()
+                                        ..showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              'Could not find full YouTube match for "${item.title}".',
+                                            ),
+                                          ),
+                                        );
+                                    }
+                                  },
+                                  child: SourceBadge(
+                                    label: hasYt
+                                        ? 'Play Full Song (YouTube)'
+                                        : 'Unlock Full Song (Add Key)',
+                                    accentColor: const Color(0xFFE86B6B),
+                                    compact: true,
+                                  ),
+                                );
+                              },
                             ),
                         ],
                       ),

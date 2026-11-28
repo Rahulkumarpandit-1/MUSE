@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -9,11 +10,17 @@ import 'package:muse/core/network/muse_http_client.dart';
 import 'package:muse/core/network/rate_limiter.dart';
 import 'package:muse/core/storage/local_library_store.dart';
 import 'package:muse/data/models/models.dart';
+import 'package:muse/data/providers/audius_provider.dart';
+import 'package:muse/data/providers/deezer_provider.dart';
+import 'package:muse/data/providers/itunes_provider.dart';
 import 'package:muse/data/providers/jamendo_provider.dart';
 import 'package:muse/data/providers/local_music_provider.dart';
 import 'package:muse/data/providers/musicbrainz_provider.dart';
 import 'package:muse/data/providers/radio_browser_provider.dart';
 import 'package:muse/data/providers/youtube_provider.dart';
+import 'package:muse/features/home/data/mock_home_data.dart';
+import 'package:muse/features/home/presentation/home_controller.dart';
+import 'package:muse/shared/state/app_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -391,5 +398,630 @@ void main() {
         );
       },
     );
+  });
+
+  group('DeezerProvider', () {
+    test('fetches charts and labels playable tracks as 30s Previews', () async {
+      final mockClient = MockClient((request) async {
+        expect(request.url.host, 'api.deezer.com');
+        expect(request.url.path, '/chart/0');
+        return http.Response(
+          jsonEncode({
+            'tracks': {
+              'data': [
+                {
+                  'id': 3135556,
+                  'title': 'Blinding Lights',
+                  'duration': 200,
+                  'preview': 'https://cdnt-preview.dzcdn.net/sample.mp3',
+                  'link': 'https://www.deezer.com/track/3135556',
+                  'artist': {'id': 4050205, 'name': 'The Weeknd'},
+                  'album': {
+                    'id': 137217782,
+                    'title': 'After Hours',
+                    'cover_big': 'https://cdn-images.dzcdn.net/after_hours.jpg',
+                  },
+                },
+              ],
+            },
+            'artists': {
+              'data': [
+                {
+                  'id': 4050205,
+                  'name': 'The Weeknd',
+                  'picture_big': 'https://cdn-images.dzcdn.net/weeknd.jpg',
+                },
+              ],
+            },
+          }),
+          200,
+        );
+      });
+
+      final provider = DeezerProvider(
+        httpClient: MuseHttpClient(client: mockClient),
+        rateLimiter: RateLimiter(minInterval: Duration.zero),
+      );
+      final charts = await provider.fetchCharts(limit: 5);
+
+      expect(charts.tracks.length, 1);
+      final track = charts.tracks.first;
+      expect(track.title, 'Blinding Lights');
+      expect(track.artistName, 'The Weeknd');
+      expect(track.duration, const Duration(seconds: 30));
+      expect(track.artworkUrl, 'https://cdn-images.dzcdn.net/after_hours.jpg');
+      expect(track.primarySource?.isPreviewClip, isTrue);
+      expect(track.primarySource?.licenseName, '30s Preview');
+      expect(track.primarySource?.supportsBackgroundPlayback, isFalse);
+
+      expect(charts.artists.length, 1);
+      expect(charts.artists.first.name, 'The Weeknd');
+    });
+
+    test('searches tracks, artists, and albums on Deezer', () async {
+      final paths = <String>[];
+      final mockClient = MockClient((request) async {
+        paths.add(request.url.path);
+        return http.Response(jsonEncode({'data': []}), 200);
+      });
+
+      final provider = DeezerProvider(
+        httpClient: MuseHttpClient(client: mockClient),
+        rateLimiter: RateLimiter(minInterval: Duration.zero),
+      );
+      await provider.search(
+        const SearchQuery(text: 'Dua Lipa', entityType: SearchEntityType.all),
+      );
+
+      expect(
+        paths,
+        containsAll(['/search/track', '/search/artist', '/search/album']),
+      );
+    });
+  });
+
+  group('AudiusProvider', () {
+    test('fetches trending full-length tracks and respects opt-outs', () async {
+      final mockClient = MockClient((request) async {
+        expect(request.url.host, 'api.audius.co');
+        expect(request.url.path, '/v1/tracks/trending');
+        expect(request.url.queryParameters['app_name'], 'MUSE');
+        return http.Response(
+          jsonEncode({
+            'data': [
+              {
+                'id': 'aud1',
+                'title': 'Midnight Neon',
+                'duration': 195,
+                'genre': 'Electronic',
+                'is_streamable': true,
+                'permalink': '/novapulse/midnight-neon',
+                'user': {'id': 'u1', 'name': 'Nova Pulse'},
+                'artwork': {'480x480': 'https://audius.co/art1.jpg'},
+              },
+              {
+                'id': 'aud2',
+                'title': 'Opted Out Track',
+                'duration': 180,
+                'is_streamable': false,
+                'user': {'id': 'u2', 'name': 'Restricted Singer'},
+              },
+            ],
+          }),
+          200,
+        );
+      });
+
+      final provider = AudiusProvider(
+        httpClient: MuseHttpClient(client: mockClient),
+      );
+      final tracks = await provider.fetchTrendingTracks(genre: 'Electronic');
+
+      expect(tracks.length, 2);
+      final streamable = tracks.first;
+      expect(
+        streamable.primarySource?.availability,
+        PlaybackAvailability.directAudio,
+      );
+      expect(streamable.primarySource?.isPreviewClip, isFalse);
+      expect(streamable.primarySource?.supportsBackgroundPlayback, isTrue);
+      expect(
+        streamable.primarySource?.streamUrl,
+        'https://api.audius.co/v1/tracks/aud1/stream?app_name=MUSE',
+      );
+
+      final optedOut = tracks[1];
+      expect(
+        optedOut.primarySource?.availability,
+        PlaybackAvailability.metadataOnly,
+      );
+      expect(optedOut.primarySource?.streamUrl, isNull);
+      expect(optedOut.primarySource?.supportsBackgroundPlayback, isFalse);
+    });
+  });
+
+  group('YouTubeProvider Singer Parsing', () {
+    test(
+      'extracts singer and clean title from official/topic videos and populates artists',
+      () async {
+        final mockClient = MockClient((request) async {
+          return http.Response(
+            jsonEncode({
+              'items': [
+                {
+                  'id': {'videoId': 'yt_dua_1'},
+                  'snippet': {
+                    'title': 'Dua Lipa - Houdini (Official Video)',
+                    'channelTitle': 'Dua Lipa - Topic',
+                  },
+                },
+              ],
+            }),
+            200,
+          );
+        });
+
+        final provider = YouTubeProvider(
+          httpClient: MuseHttpClient(client: mockClient),
+          apiKey: 'demo_key',
+        );
+        final outcome = await provider.search(
+          const SearchQuery(
+            text: 'Dua Lipa Houdini',
+            entityType: SearchEntityType.all,
+          ),
+        );
+
+        expect(outcome.tracks.length, 1);
+        expect(outcome.tracks.first.title, 'Houdini');
+        expect(outcome.tracks.first.artistName, 'Dua Lipa');
+        expect(outcome.artists.length, 1);
+        expect(outcome.artists.first.name, 'Dua Lipa');
+      },
+    );
+  });
+
+  group('MusicBrainz Cover Art Archive & Source Priority', () {
+    test(
+      'attaches Cover Art Archive artwork URLs and prioritizes full direct > YouTube > 30s preview',
+      () async {
+        final mockClient = MockClient((request) async {
+          if (request.url.path.startsWith('/ws/2/recording')) {
+            return http.Response(
+              jsonEncode({
+                'recordings': [
+                  {
+                    'id': 'rec-1',
+                    'title': 'Kill Bill',
+                    'length': 153000,
+                    'artist-credit': [
+                      {
+                        'name': 'SZA',
+                        'artist': {'id': 'art-sza', 'name': 'SZA'},
+                      },
+                    ],
+                    'releases': [
+                      {'id': 'rel-sos', 'title': 'SOS'},
+                    ],
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'release-groups': [
+                {
+                  'id': 'rg-sos',
+                  'title': 'SOS',
+                  'artist-credit': [
+                    {'name': 'SZA'},
+                  ],
+                },
+              ],
+            }),
+            200,
+          );
+        });
+
+        final mb = MusicBrainzProvider(
+          httpClient: MuseHttpClient(client: mockClient),
+          rateLimiter: RateLimiter(minInterval: Duration.zero),
+        );
+        final outcome = await mb.search(
+          const SearchQuery(text: 'SOS SZA', entityType: SearchEntityType.all),
+        );
+
+        expect(
+          outcome.tracks.first.artworkUrl,
+          'https://coverartarchive.org/release/rel-sos/front-250',
+        );
+        expect(
+          outcome.albums.first.artworkUrl,
+          'https://coverartarchive.org/release-group/rg-sos/front-250',
+        );
+
+        const combined = Track(
+          id: 't1',
+          title: 'Merged',
+          artistName: 'Artist',
+          sources: [
+            TrackSource(
+              providerType: MusicProviderType.musicBrainz,
+              providerTrackId: 'mb1',
+              availability: PlaybackAvailability.metadataOnly,
+            ),
+            TrackSource(
+              providerType: MusicProviderType.deezer,
+              providerTrackId: 'dz1',
+              availability: PlaybackAvailability.directAudio,
+              streamUrl: 'https://preview.mp3',
+              isPreviewClip: true,
+            ),
+            TrackSource(
+              providerType: MusicProviderType.youtube,
+              providerTrackId: 'yt1',
+              availability: PlaybackAvailability.embeddedPlayer,
+            ),
+            TrackSource(
+              providerType: MusicProviderType.audius,
+              providerTrackId: 'aud1',
+              availability: PlaybackAvailability.directAudio,
+              streamUrl: 'https://audius.co/stream',
+              supportsBackgroundPlayback: true,
+            ),
+          ],
+        );
+
+        expect(combined.primarySource?.providerType, MusicProviderType.audius);
+
+        final ytAndPreview = Track(
+          id: 't2',
+          title: 'YT vs Preview',
+          artistName: 'Artist',
+          sources: combined.sources.take(3).toList(),
+        );
+        expect(
+          ytAndPreview.primarySource?.providerType,
+          MusicProviderType.youtube,
+        );
+
+        final previewAndMetadata = Track(
+          id: 't3',
+          title: 'Preview vs Metadata',
+          artistName: 'Artist',
+          sources: combined.sources.take(2).toList(),
+        );
+        expect(
+          previewAndMetadata.primarySource?.providerType,
+          MusicProviderType.deezer,
+        );
+      },
+    );
+  });
+
+  group('HomeDiscoveryController', () {
+    test(
+      'loads mainstream singer discovery cleanly without querying Jamendo or Audius',
+      () async {
+        SharedPreferences.setMockInitialValues({});
+        final requestedHosts = <String>[];
+        final mockClient = MockClient((request) async {
+          requestedHosts.add(request.url.host);
+          if (request.url.host == 'api.deezer.com') {
+            return http.Response(
+              jsonEncode({
+                'tracks': {
+                  'data': [
+                    {
+                      'id': 1,
+                      'title': 'Espresso',
+                      'preview': 'https://dz.cdn/espresso.mp3',
+                      'artist': {'id': 10, 'name': 'Sabrina Carpenter'},
+                      'album': {'id': 20, 'title': 'Short n Sweet'},
+                    },
+                  ],
+                },
+                'artists': {
+                  'data': [
+                    {
+                      'id': 10,
+                      'name': 'Sabrina Carpenter',
+                      'md5_image': 'abc123md5',
+                    },
+                  ],
+                },
+                'albums': {
+                  'data': [
+                    {
+                      'id': 20,
+                      'title': 'Short n Sweet',
+                      'artist': {'id': 10, 'name': 'Sabrina Carpenter'},
+                      'cover_big': 'https://dz.cdn/shortnsweet.jpg',
+                    },
+                  ],
+                },
+              }),
+              200,
+            );
+          }
+          return http.Response('{}', 404);
+        });
+
+        final container = ProviderContainer(
+          overrides: [
+            museHttpClientProvider.overrideWithValue(
+              MuseHttpClient(client: mockClient),
+            ),
+            homeAutoLoadProvider.overrideWithValue(false),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container
+            .read(homeDiscoveryProvider.notifier)
+            .loadForFilter('All');
+        final state = container.read(homeDiscoveryProvider);
+
+        expect(state.isLoading, isFalse);
+        expect(state.liveTracks.length, 1);
+        expect(state.liveArtists.first.name, 'Sabrina Carpenter');
+        expect(
+          state.liveArtists.first.artworkUrl,
+          'https://e-cdns-images.dzcdn.net/images/artist/abc123md5/500x500-000000-80-0-0.jpg',
+        );
+        expect(state.liveAlbums.length, 1);
+        expect(
+          state.liveAlbums.first.artworkUrl,
+          'https://dz.cdn/shortnsweet.jpg',
+        );
+        expect(requestedHosts, isNot(contains('api.jamendo.com')));
+        expect(requestedHosts, isNot(contains('api.audius.co')));
+
+        // Offline search fallback gracefully falls back to a live playable track.
+        final resolved = await container
+            .read(homeDiscoveryProvider.notifier)
+            .resolveMockTrack(MockHomeCatalog.recommendedTracks.first);
+        expect(resolved.track?.isPlayable, isTrue);
+
+        // Now verify resolution when Deezer search returns real preview & art.
+        final liveResolveClient = MockClient((request) async {
+          if (request.url.host == 'api.deezer.com' &&
+              request.url.path == '/search/track') {
+            return http.Response(
+              jsonEncode({
+                'data': [
+                  {
+                    'id': 999,
+                    'title': 'Blinding Lights',
+                    'preview': 'https://cdnt-preview.dzcdn.net/blinding.mp3',
+                    'artist': {'id': 4050205, 'name': 'The Weeknd'},
+                    'album': {
+                      'id': 137217782,
+                      'title': 'After Hours',
+                      'cover_big': 'https://dz.cdn/after_hours.jpg',
+                    },
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({'data': []}), 200);
+        });
+        final resolveContainer = ProviderContainer(
+          overrides: [
+            museHttpClientProvider.overrideWithValue(
+              MuseHttpClient(client: liveResolveClient),
+            ),
+            homeAutoLoadProvider.overrideWithValue(false),
+          ],
+        );
+        addTearDown(resolveContainer.dispose);
+
+        final liveResolved = await resolveContainer
+            .read(homeDiscoveryProvider.notifier)
+            .resolveMockTrack(MockHomeCatalog.recommendedTracks.first);
+        expect(liveResolved.track, isNotNull);
+        expect(liveResolved.track?.isPlayable, isTrue);
+        expect(
+          liveResolved.track?.artworkUrl,
+          'https://dz.cdn/after_hours.jpg',
+        );
+        expect(
+          liveResolved.track?.primarySource?.streamUrl,
+          'https://cdnt-preview.dzcdn.net/blinding.mp3',
+        );
+      },
+    );
+
+    test(
+      'surfaces YouTube key warning and loads iTunes mainstream singers even when Deezer returns 0',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'muse_cfg_youtube_api_key': 'bad_key',
+        });
+        final requestedHosts = <String>[];
+        final mockClient = MockClient((request) async {
+          requestedHosts.add(request.url.host);
+          if (request.url.host == 'www.googleapis.com') {
+            return http.Response(
+              jsonEncode({
+                'error': {'message': 'API key not valid.'},
+              }),
+              403,
+            );
+          }
+          if (request.url.host == 'itunes.apple.com' &&
+              request.url.path.contains('/topsongs/')) {
+            return http.Response(
+              jsonEncode({
+                'feed': {
+                  'entry': [
+                    {
+                      'id': {
+                        'label':
+                            'https://music.apple.com/us/album/die-with-a-smile/1?i=1001',
+                        'attributes': {'im:id': '1001'},
+                      },
+                      'im:name': {'label': 'Die With A Smile'},
+                      'im:artist': {'label': 'Lady Gaga & Bruno Mars'},
+                      'im:collection': {
+                        'im:name': {'label': 'Single'},
+                      },
+                      'im:image': [
+                        {
+                          'label':
+                              'https://is1-ssl.mzstatic.com/art/170x170bb.png',
+                        },
+                      ],
+                      'category': {
+                        'attributes': {'label': 'Pop'},
+                      },
+                      'link': [
+                        {
+                          'attributes': {
+                            'im:assetType': 'preview',
+                            'type': 'audio/x-m4a',
+                            'href':
+                                'https://audio-ssl.itunes.apple.com/smile.m4a',
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              }),
+              200,
+            );
+          }
+          if (request.url.host == 'itunes.apple.com' &&
+              request.url.path.contains('/topalbums/')) {
+            return http.Response(
+              jsonEncode({
+                'feed': {
+                  'entry': [
+                    {
+                      'id': {
+                        'attributes': {'im:id': '2001'},
+                      },
+                      'im:name': {'label': 'After Hours'},
+                      'im:artist': {'label': 'The Weeknd'},
+                      'im:image': [
+                        {
+                          'label':
+                              'https://is1-ssl.mzstatic.com/art/170x170bb.png',
+                        },
+                      ],
+                    },
+                  ],
+                },
+              }),
+              200,
+            );
+          }
+          if (request.url.host == 'api.deezer.com') {
+            return http.Response(
+              jsonEncode({
+                'tracks': {'data': []},
+                'artists': {'data': []},
+                'albums': {'data': []},
+              }),
+              200,
+            );
+          }
+          return http.Response('{}', 404);
+        });
+
+        final container = ProviderContainer(
+          overrides: [
+            museHttpClientProvider.overrideWithValue(
+              MuseHttpClient(client: mockClient),
+            ),
+            homeAutoLoadProvider.overrideWithValue(false),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container.read(museConfigProvider.future);
+        await container
+            .read(homeDiscoveryProvider.notifier)
+            .loadForFilter('All');
+        final state = container.read(homeDiscoveryProvider);
+
+        expect(state.youtubeWarning, isNotNull);
+        expect(state.liveTracks.length, 1);
+        expect(state.liveTracks.first.title, 'Die With A Smile');
+        expect(
+          state.liveTracks.first.artworkUrl,
+          'https://is1-ssl.mzstatic.com/art/600x600bb.jpg',
+        );
+        expect(state.liveArtists.first.name, 'Lady Gaga & Bruno Mars');
+        expect(state.liveArtists.first.artworkUrl, isNotNull);
+        expect(state.liveAlbums.first.title, 'After Hours');
+        expect(requestedHosts, isNot(contains('api.audius.co')));
+      },
+    );
+  });
+
+  group('ITunesProvider', () {
+    test('searches songs and derives artist & album artwork cleanly', () async {
+      final mockClient = MockClient((request) async {
+        expect(request.url.host, 'itunes.apple.com');
+        if (request.url.queryParameters['entity'] == 'song') {
+          return http.Response(
+            jsonEncode({
+              'resultCount': 1,
+              'results': [
+                {
+                  'trackId': 1363310482,
+                  'trackName': 'Call Out My Name',
+                  'artistId': 479756766,
+                  'artistName': 'The Weeknd',
+                  'collectionId': 1363309866,
+                  'collectionName': 'My Dear Melancholy,',
+                  'primaryGenreName': 'R&B/Soul',
+                  'trackTimeMillis': 228382,
+                  'artworkUrl100':
+                      'https://is1-ssl.mzstatic.com/image/thumb/x/100x100bb.jpg',
+                  'previewUrl': 'https://audio-ssl.itunes.apple.com/call.m4a',
+                },
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({'resultCount': 0, 'results': []}),
+          200,
+        );
+      });
+
+      final provider = ITunesProvider(
+        httpClient: MuseHttpClient(client: mockClient),
+        rateLimiter: RateLimiter(minInterval: Duration.zero),
+      );
+      final outcome = await provider.search(
+        const SearchQuery(text: 'The Weeknd', entityType: SearchEntityType.all),
+      );
+
+      expect(outcome.tracks.length, 1);
+      final track = outcome.tracks.first;
+      expect(track.title, 'Call Out My Name');
+      expect(track.artistName, 'The Weeknd');
+      expect(
+        track.artworkUrl,
+        'https://is1-ssl.mzstatic.com/image/thumb/x/600x600bb.jpg',
+      );
+      expect(track.primarySource?.isPreviewClip, isTrue);
+      expect(track.primarySource?.licenseName, '30s Preview');
+      expect(
+        track.primarySource?.streamUrl,
+        'https://audio-ssl.itunes.apple.com/call.m4a',
+      );
+      expect(outcome.artists.length, 1);
+      expect(outcome.artists.first.artworkUrl, track.artworkUrl);
+    });
   });
 }

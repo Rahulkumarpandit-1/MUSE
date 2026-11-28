@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 
 import '../core/constants/app_constants.dart';
 import '../features/home/presentation/home_screen.dart';
+import '../features/indie/presentation/indie_cc_screen.dart';
 import '../features/library/presentation/library_collections_screens.dart';
 import '../features/library/presentation/library_screen.dart';
 import '../features/player/presentation/now_playing_screen.dart';
@@ -97,6 +98,11 @@ GoRouter createRouter() {
                     path: 'stations',
                     name: RouteNames.libraryStations,
                     builder: (context, state) => const SavedStationsScreen(),
+                  ),
+                  GoRoute(
+                    path: 'indie',
+                    name: RouteNames.libraryIndie,
+                    builder: (context, state) => const IndieCcScreen(),
                   ),
                   GoRoute(
                     path: 'playlist/:id',

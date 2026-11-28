@@ -63,6 +63,7 @@ class PlayableItem {
     this.country,
     this.supportsBackgroundPlayback = false,
     this.isLiveStream = false,
+    this.isPreviewClip = false,
   });
 
   final String id;
@@ -88,6 +89,37 @@ class PlayableItem {
   /// Explicitly false for YouTube embedded and metadata-only items.
   final bool supportsBackgroundPlayback;
   final bool isLiveStream;
+  final bool isPreviewClip;
+
+  String get displaySourceLabel =>
+      isPreviewClip ? '30s Preview' : providerType.displayName;
+
+  PlayableItem copyWith({String? artworkUrl}) {
+    return PlayableItem(
+      id: id,
+      title: title,
+      artist: artist,
+      providerType: providerType,
+      availability: availability,
+      accentColor: accentColor,
+      album: album,
+      duration: duration,
+      artworkUrl: artworkUrl ?? this.artworkUrl,
+      fallbackIcon: fallbackIcon,
+      streamUrl: streamUrl,
+      localFilePath: localFilePath,
+      youtubeVideoId: youtubeVideoId,
+      externalUrl: externalUrl,
+      licenseName: licenseName,
+      attributionText: attributionText,
+      genres: genres,
+      language: language,
+      country: country,
+      supportsBackgroundPlayback: supportsBackgroundPlayback,
+      isLiveStream: isLiveStream,
+      isPreviewClip: isPreviewClip,
+    );
+  }
 
   bool get isPlayable => availability.isPlayable;
 
@@ -137,6 +169,7 @@ class PlayableItem {
       language: track.language,
       country: track.country,
       supportsBackgroundPlayback: source?.supportsBackgroundPlayback ?? false,
+      isPreviewClip: source?.isPreviewClip ?? false,
     );
   }
 
@@ -173,6 +206,8 @@ class PlayableItem {
 
   factory PlayableItem.fromMockTrack(MockTrack mock) {
     final providerType = switch (mock.source) {
+      MockSource.deezer => MusicProviderType.deezer,
+      MockSource.audius => MusicProviderType.audius,
       MockSource.jamendo => MusicProviderType.jamendo,
       MockSource.radioBrowser => MusicProviderType.radioBrowser,
       MockSource.local => MusicProviderType.local,
@@ -181,6 +216,8 @@ class PlayableItem {
     };
 
     final availability = switch (mock.source) {
+      MockSource.deezer ||
+      MockSource.audius ||
       MockSource.jamendo ||
       MockSource.radioBrowser ||
       MockSource.local => PlaybackAvailability.directAudio,
@@ -202,8 +239,10 @@ class PlayableItem {
       genres: [mock.genre],
       language: mock.language,
       supportsBackgroundPlayback:
-          availability == PlaybackAvailability.directAudio,
+          availability == PlaybackAvailability.directAudio &&
+          mock.source != MockSource.deezer,
       isLiveStream: mock.source == MockSource.radioBrowser,
+      isPreviewClip: mock.source == MockSource.deezer,
     );
   }
 
@@ -238,6 +277,7 @@ class PlayableItem {
           licenseName: licenseName,
           attributionText: attributionText,
           supportsBackgroundPlayback: supportsBackgroundPlayback,
+          isPreviewClip: isPreviewClip,
         ),
       ],
     );

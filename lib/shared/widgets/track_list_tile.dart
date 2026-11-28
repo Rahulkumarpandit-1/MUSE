@@ -23,6 +23,7 @@ class MuseTrackTile extends StatefulWidget {
     this.onViewLyrics,
     this.onAddToPlaylist,
     this.duration,
+    this.imageUrl,
     this.fallbackIcon = Icons.music_note_rounded,
     super.key,
   });
@@ -41,6 +42,7 @@ class MuseTrackTile extends StatefulWidget {
   final VoidCallback? onViewLyrics;
   final VoidCallback? onAddToPlaylist;
   final Duration? duration;
+  final String? imageUrl;
   final IconData fallbackIcon;
 
   @override
@@ -95,6 +97,7 @@ class _MuseTrackTileState extends State<MuseTrackTile> {
                   MuseArtwork(
                     size: 46,
                     accentColor: widget.accentColor,
+                    imageUrl: widget.imageUrl,
                     fallbackIcon: widget.fallbackIcon,
                     borderRadius: MuseSpacing.borderRadiusSm,
                   ),

@@ -286,6 +286,55 @@ void main() {
         expect(engine.lastSeek, Duration.zero);
       },
     );
+
+    test(
+      'upgrades 30s preview clips to full-length YouTube when resolver returns match',
+      () async {
+        final engine = _RecordingAudioEngine();
+        final container = ProviderContainer(
+          overrides: [
+            audioEngineProvider.overrideWithValue(engine),
+            previewToYoutubeResolverProvider.overrideWithValue(
+              (item) async => PlayableItem(
+                id: 'yt_${item.id}',
+                title: item.title,
+                artist: item.artist,
+                providerType: MusicProviderType.youtube,
+                availability: PlaybackAvailability.embeddedPlayer,
+                accentColor: Colors.red,
+                duration: const Duration(minutes: 3, seconds: 45),
+                youtubeVideoId: 'vid_full_123',
+                supportsBackgroundPlayback: false,
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        const previewClip = PlayableItem(
+          id: 'it_1',
+          title: 'Die With A Smile',
+          artist: 'Lady Gaga & Bruno Mars',
+          providerType: MusicProviderType.itunes,
+          availability: PlaybackAvailability.directAudio,
+          accentColor: MuseColors.primary,
+          duration: Duration(seconds: 30),
+          streamUrl: 'https://audio-ssl.itunes.apple.com/preview.m4a',
+          licenseName: '30s Preview',
+          isPreviewClip: true,
+        );
+
+        await container.read(playerProvider.notifier).playItem(previewClip);
+        final state = container.read(playerProvider);
+        expect(state.currentItem?.isYouTube, isTrue);
+        expect(state.currentItem?.youtubeVideoId, 'vid_full_123');
+        expect(
+          state.currentItem?.duration,
+          const Duration(minutes: 3, seconds: 45),
+        );
+        expect(state.activeBackend, ActivePlayerBackend.youtubeEmbedded);
+      },
+    );
   });
 
   group('NowPlayingScreen & Queue sheet widgets', () {

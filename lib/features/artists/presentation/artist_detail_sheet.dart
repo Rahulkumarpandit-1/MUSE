@@ -9,6 +9,7 @@ import '../../../data/models/artist.dart';
 import '../../../shared/widgets/muse_artwork.dart';
 import '../../../shared/widgets/source_badge.dart';
 import '../../library/presentation/library_controller.dart';
+import '../../radio/presentation/radio_controller.dart';
 import '../../search/presentation/search_providers.dart';
 
 /// Displays artist metadata with persistent Follow/Unfollow and search actions.
@@ -91,49 +92,59 @@ class _ArtistDetailSheet extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: MuseSpacing.xl),
-            Row(
+            Wrap(
+              spacing: MuseSpacing.md,
+              runSpacing: MuseSpacing.sm,
               children: [
-                Expanded(
-                  child: ElevatedButton.icon(
-                    onPressed: () async {
-                      final followed = await ref
-                          .read(libraryControllerProvider.notifier)
-                          .toggleFollowArtist(artist);
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context)
-                          ..hideCurrentSnackBar()
-                          ..showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                followed
-                                    ? 'Following ${artist.name}.'
-                                    : 'Unfollowed ${artist.name}.',
-                              ),
+                ElevatedButton.icon(
+                  onPressed: () async {
+                    final followed = await ref
+                        .read(libraryControllerProvider.notifier)
+                        .toggleFollowArtist(artist);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              followed
+                                  ? 'Following ${artist.name}.'
+                                  : 'Unfollowed ${artist.name}.',
                             ),
-                          );
-                      }
-                    },
-                    icon: Icon(
-                      isFollowed
-                          ? Icons.person_remove_outlined
-                          : Icons.person_add_alt_1_rounded,
-                    ),
-                    label: Text(isFollowed ? 'Following' : 'Follow Artist'),
+                          ),
+                        );
+                    }
+                  },
+                  icon: Icon(
+                    isFollowed
+                        ? Icons.person_remove_outlined
+                        : Icons.person_add_alt_1_rounded,
                   ),
+                  label: Text(isFollowed ? 'Following' : 'Follow Artist'),
                 ),
-                const SizedBox(width: MuseSpacing.md),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.of(context).pop();
-                      ref
-                          .read(searchProvider.notifier)
-                          .submitSearch(artist.name);
-                      context.go(RoutePaths.search);
-                    },
-                    icon: const Icon(Icons.search_rounded),
-                    label: const Text('Find Songs'),
-                  ),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    ref
+                        .read(radioControllerProvider.notifier)
+                        .startArtistRadio(
+                          artist.name,
+                          genres: artist.genres,
+                          country: artist.country,
+                        );
+                    context.go(RoutePaths.radio);
+                  },
+                  icon: const Icon(Icons.radio_rounded),
+                  label: const Text('Start Radio'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    ref.read(searchProvider.notifier).submitSearch(artist.name);
+                    context.go(RoutePaths.search);
+                  },
+                  icon: const Icon(Icons.search_rounded),
+                  label: const Text('Find Songs'),
                 ),
               ],
             ),

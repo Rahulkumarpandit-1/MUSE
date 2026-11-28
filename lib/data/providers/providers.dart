@@ -1,6 +1,9 @@
 /// Data layer — provider contracts & adapters barrel.
 library;
 
+export 'audius_provider.dart';
+export 'deezer_provider.dart';
+export 'itunes_provider.dart';
 export 'jamendo_provider.dart';
 export 'local_music_provider.dart';
 export 'lyrics_provider.dart';
