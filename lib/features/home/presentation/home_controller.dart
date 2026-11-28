@@ -13,7 +13,6 @@ import '../../../data/models/music_source.dart';
 import '../../../data/models/radio_station.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
-import '../../../data/providers/itunes_provider.dart';
 import '../../../data/providers/radio_browser_provider.dart';
 import '../../../data/providers/youtube_provider.dart';
 import '../../../shared/state/app_providers.dart';
@@ -25,50 +24,16 @@ final homeAutoLoadProvider = Provider<bool>((ref) {
   return !kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST');
 });
 
-/// Keyless Global Top Songs + Electro Hits feed (0 Music API quota, instant RSS
-/// charts) powering Global Top Songs on Search & Home Play Something / Electro.
+/// Shared full-length feed holder (zero iTunes preview tracks).
 final globalTopSongsProvider =
-    FutureProvider<({List<Track> topSongs, List<Track> electroSongs})>((
-      ref,
-    ) async {
-      if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
-        return (topSongs: const <Track>[], electroSongs: const <Track>[]);
-      }
-      final itunes = ITunesProvider(
-        httpClient: ref.read(museHttpClientProvider),
-      );
-      final results = await Future.wait([
-        itunes.fetchRssTopSongs(limit: 24).catchError((_) => const <Track>[]),
-        itunes
-            .fetchRssTopSongs(genreId: 17, limit: 16)
-            .catchError((_) => const <Track>[]),
-      ]);
-      final dayShift = DateTime.now().hour % 4;
-      List<Track> rotate(List<Track> list) {
-        if (list.length <= 4 || dayShift == 0) return list;
-        final offset = dayShift % list.length;
-        return [...list.skip(offset), ...list.take(offset)];
-      }
+    FutureProvider<({List<Track> topSongs, List<Track> electroSongs})>(
+      (ref) async => (topSongs: const <Track>[], electroSongs: const <Track>[]),
+    );
 
-      return (topSongs: rotate(results[0]), electroSongs: rotate(results[1]));
-    });
-
-/// Keyless dedicated Electro & Dance original-single feed from official charts.
-final electroFeedProvider = FutureProvider<List<Track>>((ref) async {
-  if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
-    return const <Track>[];
-  }
-  final http = ref.read(museHttpClientProvider);
-  final itunes = ITunesProvider(httpClient: http);
-  final tracks = await itunes
-      .fetchRssTopSongs(genreId: 17, limit: 24)
-      .catchError((_) => const <Track>[]);
-  final byKey = <String, Track>{};
-  for (final t in tracks) {
-    byKey.putIfAbsent(t.canonicalKey, () => t);
-  }
-  return byKey.values.toList();
-});
+/// Shared Electro feed holder (populated via Music API without iTunes previews).
+final electroFeedProvider = FutureProvider<List<Track>>(
+  (ref) async => const <Track>[],
+);
 
 @immutable
 class HomeDiscoveryState {
@@ -319,27 +284,7 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
       } catch (_) {}
     }
 
-    // Keyless regional / chart fallback so curated playlists always populate.
-    final itunes = ITunesProvider(httpClient: ref.read(museHttpClientProvider));
-    if (genre == 'Global Top') {
-      return itunes
-          .fetchRssTopSongs(limit: 15)
-          .catchError((_) => const <Track>[]);
-    }
-    final outcome = await itunes
-        .search(
-          SearchQuery(
-            text: query.replaceAll('official audio', '').trim(),
-            entityType: SearchEntityType.tracks,
-            limitPerProvider: 12,
-          ),
-        )
-        .catchError(
-          (_) => const ProviderSearchOutcome(
-            providerType: MusicProviderType.itunes,
-          ),
-        );
-    return outcome.tracks;
+    return const <Track>[];
   }
 
   List<Track> _annotateGenres(

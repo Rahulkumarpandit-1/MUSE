@@ -78,14 +78,21 @@ class DownloadController extends Notifier<DownloadManagerState> {
   Future<Track?> _findLegalDirectEquivalent(Track target) async {
     final client = ref.read(museHttpClientProvider);
     final config = ref.read(museConfigProvider).value ?? const MuseConfig();
-    final query = '${target.title} ${target.artistName}'.trim();
+    final cleanTitle = target.title
+        .replaceAll(RegExp(r'[\(\[].*?[\)\]]'), ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final cleanArtist = target.artistName
+        .replaceAll(RegExp(r'\s*-\s*topic$', caseSensitive: false), '')
+        .trim();
+    final query = '$cleanTitle $cleanArtist'.trim();
     if (query.isEmpty) return null;
 
     bool matches(Track candidate) {
       if (_repo.findDownloadableSource(candidate) == null) return false;
-      final t1 = target.title.trim().toLowerCase();
+      final t1 = cleanTitle.toLowerCase();
       final t2 = candidate.title.trim().toLowerCase();
-      final a1 = target.artistName.trim().toLowerCase();
+      final a1 = cleanArtist.toLowerCase();
       final a2 = candidate.artistName.trim().toLowerCase();
       final titleMatch = t1 == t2 || t2.contains(t1) || t1.contains(t2);
       final artistMatch = a1 == a2 || a2.contains(a1) || a1.contains(a2);

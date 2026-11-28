@@ -198,7 +198,7 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                                 ? null
                                 : () async {
                                     final added = await notifier
-                                        .loadMoreQueueTracks();
+                                        .loadMoreQueueTracks(force: true);
                                     if (context.mounted) {
                                       ScaffoldMessenger.of(context)
                                         ..hideCurrentSnackBar()
@@ -331,112 +331,137 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                   )
                 else
                   Expanded(
-                    child: ReorderableListView.builder(
-                      scrollController: scrollController,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: MuseSpacing.sm,
-                        vertical: MuseSpacing.xs,
-                      ),
-                      itemCount: queue.length,
-                      onReorderItem: notifier.reorderQueue,
-                      itemBuilder: (context, index) {
-                        final item = queue[index];
-                        final isActive = index == currentIndex;
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: (notification) {
+                        if (notification.metrics.axis == Axis.vertical &&
+                            notification.metrics.extentAfter < 180 &&
+                            infiniteQueueEnabled &&
+                            !isLoadingInfiniteQueue &&
+                            currentItem != null &&
+                            !currentItem.isLiveStream) {
+                          notifier.loadMoreQueueTracks();
+                        }
+                        return false;
+                      },
+                      child: ReorderableListView.builder(
+                        scrollController: scrollController,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: MuseSpacing.sm,
+                          vertical: MuseSpacing.xs,
+                        ),
+                        footer:
+                            (currentItem != null && !currentItem.isLiveStream)
+                            ? _QueueLoadMoreFooter(
+                                isLoading: isLoadingInfiniteQueue,
+                                onLoadMore: () =>
+                                    notifier.loadMoreQueueTracks(force: true),
+                              )
+                            : null,
+                        itemCount: queue.length,
+                        onReorderItem: notifier.reorderQueue,
+                        itemBuilder: (context, index) {
+                          final item = queue[index];
+                          final isActive = index == currentIndex;
 
-                        return RepaintBoundary(
-                          key: ValueKey('q_${item.id}_$index'),
-                          child: Material(
-                            color: isActive
-                                ? Colors.white.withValues(alpha: 0.1)
-                                : Colors.transparent,
-                            borderRadius: MuseSpacing.borderRadiusMd,
-                            child: InkWell(
+                          return RepaintBoundary(
+                            key: ValueKey('q_${item.id}_$index'),
+                            child: Material(
+                              color: isActive
+                                  ? Colors.white.withValues(alpha: 0.1)
+                                  : Colors.transparent,
                               borderRadius: MuseSpacing.borderRadiusMd,
-                              onTap: () => notifier.playFromQueue(index),
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: MuseSpacing.sm + 2,
-                                  vertical: MuseSpacing.xs + 3,
-                                ),
-                                child: Row(
-                                  children: [
-                                    MuseArtwork(
-                                      size: 46,
-                                      accentColor: item.accentColor,
-                                      imageUrl: item.artworkUrl,
-                                      fallbackIcon: item.fallbackIcon,
-                                      borderRadius: MuseSpacing.borderRadiusSm,
-                                    ),
-                                    const SizedBox(width: MuseSpacing.md),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            item.title,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: textTheme.titleSmall
-                                                ?.copyWith(
-                                                  color: isActive
-                                                      ? context.musePrimaryLight
-                                                      : Colors.white,
-                                                  fontWeight: isActive
-                                                      ? FontWeight.w700
-                                                      : FontWeight.w600,
-                                                ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            item.artist,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: textTheme.bodySmall
-                                                ?.copyWith(
-                                                  color: Colors.white
-                                                      .withValues(alpha: 0.65),
-                                                ),
-                                          ),
-                                        ],
+                              child: InkWell(
+                                borderRadius: MuseSpacing.borderRadiusMd,
+                                onTap: () => notifier.playFromQueue(index),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: MuseSpacing.sm + 2,
+                                    vertical: MuseSpacing.xs + 3,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      MuseArtwork(
+                                        size: 46,
+                                        accentColor: item.accentColor,
+                                        imageUrl: item.artworkUrl,
+                                        fallbackIcon: item.fallbackIcon,
+                                        borderRadius:
+                                            MuseSpacing.borderRadiusSm,
                                       ),
-                                    ),
-                                    IconButton(
-                                      onPressed: () => showTrackActionsSheet(
-                                        context,
-                                        ref,
-                                        track: item.toTrack(),
-                                      ),
-                                      visualDensity: VisualDensity.compact,
-                                      icon: Icon(
-                                        Icons.more_vert_rounded,
-                                        size: 19,
-                                        color: Colors.white.withValues(
-                                          alpha: 0.72,
+                                      const SizedBox(width: MuseSpacing.md),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              item.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: textTheme.titleSmall
+                                                  ?.copyWith(
+                                                    color: isActive
+                                                        ? context
+                                                              .musePrimaryLight
+                                                        : Colors.white,
+                                                    fontWeight: isActive
+                                                        ? FontWeight.w700
+                                                        : FontWeight.w600,
+                                                  ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              item.artist,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    color: Colors.white
+                                                        .withValues(
+                                                          alpha: 0.65,
+                                                        ),
+                                                  ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      tooltip: 'More options',
-                                    ),
-                                    ReorderableDragStartListener(
-                                      index: index,
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(6),
-                                        child: Icon(
-                                          Icons.drag_handle_rounded,
-                                          size: 18,
+                                      IconButton(
+                                        onPressed: () => showTrackActionsSheet(
+                                          context,
+                                          ref,
+                                          track: item.toTrack(),
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                        icon: Icon(
+                                          Icons.more_vert_rounded,
+                                          size: 19,
                                           color: Colors.white.withValues(
-                                            alpha: 0.35,
+                                            alpha: 0.72,
+                                          ),
+                                        ),
+                                        tooltip: 'More options',
+                                      ),
+                                      ReorderableDragStartListener(
+                                        index: index,
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(6),
+                                          child: Icon(
+                                            Icons.drag_handle_rounded,
+                                            size: 18,
+                                            color: Colors.white.withValues(
+                                              alpha: 0.35,
+                                            ),
                                           ),
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        );
-                      },
+                          );
+                        },
+                      ),
                     ),
                   ),
 
@@ -448,6 +473,66 @@ class _MuseQueueSheetBody extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class _QueueLoadMoreFooter extends StatelessWidget {
+  const _QueueLoadMoreFooter({
+    required this.isLoading,
+    required this.onLoadMore,
+  });
+
+  final bool isLoading;
+  final VoidCallback onLoadMore;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      key: const ValueKey('queue_load_more_footer'),
+      padding: const EdgeInsets.fromLTRB(
+        MuseSpacing.md,
+        MuseSpacing.sm,
+        MuseSpacing.md,
+        MuseSpacing.lg,
+      ),
+      child: Center(
+        child: isLoading
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Colors.white.withValues(alpha: 0.78),
+                    ),
+                  ),
+                  const SizedBox(width: MuseSpacing.sm),
+                  Text(
+                    'Finding more related songs…',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Colors.white.withValues(alpha: 0.78),
+                    ),
+                  ),
+                ],
+              )
+            : OutlinedButton.icon(
+                onPressed: onLoadMore,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.white,
+                  side: BorderSide(color: Colors.white.withValues(alpha: 0.22)),
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: MuseSpacing.lg,
+                    vertical: MuseSpacing.sm,
+                  ),
+                ),
+                icon: const Icon(Icons.playlist_add_rounded, size: 18),
+                label: const Text('Add More Related Songs'),
+              ),
+      ),
     );
   }
 }

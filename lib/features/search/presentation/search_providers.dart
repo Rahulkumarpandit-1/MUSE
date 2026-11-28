@@ -7,7 +7,6 @@ import '../../../core/config/app_config.dart';
 import '../../../core/storage/search_history_store.dart';
 import '../../../data/models/music_source.dart';
 import '../../../data/models/search_models.dart';
-import '../../../data/providers/itunes_provider.dart';
 import '../../../data/providers/local_music_provider.dart';
 import '../../../data/providers/music_provider.dart';
 import '../../../data/providers/youtube_provider.dart';
@@ -21,8 +20,8 @@ final searchHistoryStoreProvider = Provider<SearchHistoryStore>((ref) {
 
 /// Active searchable providers registered in MUSE's unified Search.
 ///
-/// Pairs full-length YouTube Search (with automatic API key failover) with
-/// typo-tolerant iTunes catalog discovery & Personal Local audio files.
+/// Uses full-length YouTube Search (with automatic API key failover) and
+/// Personal Local audio files — never iTunes 30-second previews.
 final searchableProvidersProvider = Provider<List<SearchableMusicProvider>>((
   ref,
 ) {
@@ -31,10 +30,8 @@ final searchableProvidersProvider = Provider<List<SearchableMusicProvider>>((
   final config = ref.watch(museConfigProvider).value ?? const MuseConfig();
 
   return [
-    if (config.hasYoutubeKey &&
-        !YouTubeProvider.isKeyInCooldown(config.youtubeApiKey))
+    if (config.hasYoutubeKey)
       YouTubeProvider(httpClient: httpClient, apiKey: config.youtubeApiKey),
-    ITunesProvider(httpClient: httpClient),
     LocalMusicProvider(store: localStore),
   ];
 });

@@ -1,8 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
-import '../../../data/providers/itunes_provider.dart';
+import '../../../data/providers/youtube_provider.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../home/presentation/home_controller.dart';
 import '../../home/presentation/home_providers.dart';
@@ -19,8 +20,8 @@ final localRecommendationEngineProvider = Provider<LocalRecommendationEngine>((
   return const LocalRecommendationEngine();
 });
 
-/// Fetches additional original artist tracks at 0 YouTube API quota cost so
-/// the listener's heavy-rotation singer playlist keeps expanding.
+/// Fetches additional full-length tracks for a listener's top artist when a
+/// Music API key is active (never queries iTunes previews).
 final topArtistDiscoveryProvider = FutureProvider.family<List<Track>, String>((
   ref,
   artistName,
@@ -29,15 +30,21 @@ final topArtistDiscoveryProvider = FutureProvider.family<List<Track>, String>((
   if (clean.isEmpty || !ref.read(homeAutoLoadProvider)) {
     return const <Track>[];
   }
+  final config = ref.read(museConfigProvider).value ?? const MuseConfig();
+  if (!config.hasYoutubeKey ||
+      YouTubeProvider.isKeyInCooldown(config.youtubeApiKey)) {
+    return const <Track>[];
+  }
   final http = ref.read(museHttpClientProvider);
   try {
-    final itunes = ITunesProvider(httpClient: http);
-    final out = await itunes.search(
+    final yt = YouTubeProvider(httpClient: http, apiKey: config.youtubeApiKey);
+    final out = await yt.search(
       SearchQuery(
-        text: clean,
+        text: '$clean official audio songs',
         entityType: SearchEntityType.tracks,
         limitPerProvider: 12,
       ),
+      skipDurationsLookup: true,
     );
     return out.tracks;
   } catch (_) {

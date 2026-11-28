@@ -55,7 +55,6 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
             controls: [
               MediaControl.skipToPrevious,
               if (playing) MediaControl.pause else MediaControl.play,
-              MediaControl.stop,
               MediaControl.skipToNext,
             ],
             systemActions: const {
@@ -63,7 +62,7 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
               MediaAction.seekForward,
               MediaAction.seekBackward,
             },
-            androidCompactActionIndices: const [0, 1, 3],
+            androidCompactActionIndices: const [0, 1, 2],
             processingState: switch (_player.processingState) {
               ProcessingState.idle => AudioProcessingState.idle,
               ProcessingState.loading => AudioProcessingState.loading,
@@ -180,7 +179,6 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
         controls: [
           MediaControl.skipToPrevious,
           if (isPlaying) MediaControl.pause else MediaControl.play,
-          MediaControl.stop,
           MediaControl.skipToNext,
         ],
         systemActions: const {
@@ -188,7 +186,7 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
           MediaAction.seekForward,
           MediaAction.seekBackward,
         },
-        androidCompactActionIndices: const [0, 1, 3],
+        androidCompactActionIndices: const [0, 1, 2],
         processingState: buffering
             ? AudioProcessingState.buffering
             : AudioProcessingState.ready,
@@ -375,8 +373,8 @@ Future<AudioEngine> initializePlatformAudioEngine() async {
           androidNotificationChannelId: 'com.muse.muse.channel.audio',
           androidNotificationChannelName: 'MUSE Playback',
           androidNotificationIcon: 'drawable/ic_stat_muse',
-          androidNotificationOngoing: true,
-          androidStopForegroundOnPause: true,
+          androidNotificationOngoing: false,
+          androidStopForegroundOnPause: false,
         ),
       );
       return JustAudioEngine(handler: handler);

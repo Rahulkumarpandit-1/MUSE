@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/app_config.dart';
 import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
 import '../../../data/models/album.dart';
-import '../../../data/models/music_source.dart';
+import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
-import '../../../data/providers/itunes_provider.dart';
+import '../../../data/providers/youtube_provider.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/glass_container.dart';
 import '../../../shared/widgets/lyrics_sheet.dart';
@@ -51,22 +52,27 @@ class _AlbumDetailSheetState extends ConsumerState<_AlbumDetailSheet> {
 
   Future<void> _loadTracks() async {
     final httpClient = ref.read(museHttpClientProvider);
+    final config = ref.read(museConfigProvider).value ?? const MuseConfig();
     final album = widget.album;
     List<Track> loaded = const [];
 
-    try {
-      if (album.providerType == MusicProviderType.itunes) {
-        loaded = await ITunesProvider(
-          httpClient: httpClient,
-        ).fetchAlbumTracks(album.providerAlbumId);
-      }
-
-      if (loaded.isEmpty) {
-        loaded = await ITunesProvider(
-          httpClient: httpClient,
-        ).searchTracks('${album.title} ${album.artistName}', limit: 18);
-      }
-    } catch (_) {}
+    if (config.hasYoutubeKey &&
+        !YouTubeProvider.isKeyInCooldown(config.youtubeApiKey)) {
+      try {
+        final out =
+            await YouTubeProvider(
+              httpClient: httpClient,
+              apiKey: config.youtubeApiKey,
+            ).search(
+              SearchQuery(
+                text: '${album.title} ${album.artistName} full songs',
+                entityType: SearchEntityType.tracks,
+                limitPerProvider: 15,
+              ),
+            );
+        loaded = out.tracks;
+      } catch (_) {}
+    }
 
     if (!mounted) return;
     setState(() {

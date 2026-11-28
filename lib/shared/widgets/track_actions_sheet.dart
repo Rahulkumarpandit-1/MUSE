@@ -336,8 +336,12 @@ class _TrackActionsSheetBody extends ConsumerWidget {
                       ? 'Saved Offline · Tap to Manage'
                       : 'Download for Offline',
                   onTap: () {
+                    final hostCtx = Navigator.of(
+                      context,
+                      rootNavigator: true,
+                    ).context;
                     Navigator.of(context).pop();
-                    triggerTrackDownload(context, rootRef, track);
+                    triggerTrackDownload(hostCtx, rootRef, track);
                   },
                 ),
               _ActionTile(

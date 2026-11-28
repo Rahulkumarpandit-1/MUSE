@@ -278,8 +278,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         progressByTrackId: dlState.progressByTrackId,
                         onDownload: (t) =>
                             triggerTrackDownload(context, ref, t),
-                        onTrackTap: (track) =>
-                            _handleTrackTap(track, state.results!.tracks),
+                        onTrackTap: (track) => _handleTrackTap(track, [track]),
                         onToggleLike: playerNotifier.toggleLikeTrack,
                         onAddToPlaylist: (track) =>
                             showAddToPlaylistSheet(context, track),

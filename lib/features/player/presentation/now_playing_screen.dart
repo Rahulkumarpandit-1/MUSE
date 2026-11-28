@@ -1150,6 +1150,11 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage>
       ),
     );
     _ytController = controller;
+    final initialVolume = (ref.read(playerProvider).volume * 100).round().clamp(
+      0,
+      100,
+    );
+    unawaited(controller.setVolume(initialVolume));
 
     _stateSub = controller.stream.listen((value) {
       if (!mounted) return;
@@ -1169,6 +1174,11 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage>
         case yt_iframe.PlayerState.playing:
           _handledError = false;
           _syncIframePlaybackState(PlaybackStatus.playing);
+          unawaited(
+            controller.setVolume(
+              (ref.read(playerProvider).volume * 100).round().clamp(0, 100),
+            ),
+          );
           if (!_fetchedDuration) {
             _fetchedDuration = true;
             unawaited(_syncDurationOnce(controller));
@@ -1237,6 +1247,11 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage>
     ref.listen<PlayerState>(playerProvider, (prev, next) {
       final controller = _ytController;
       if (controller == null) return;
+      if (prev != null && (prev.volume - next.volume).abs() > 0.001) {
+        unawaited(
+          controller.setVolume((next.volume * 100).round().clamp(0, 100)),
+        );
+      }
       if (next.externalSeekRevision != _lastSeekRevision) {
         _lastSeekRevision = next.externalSeekRevision;
         final secs = next.position.inMilliseconds / 1000.0;

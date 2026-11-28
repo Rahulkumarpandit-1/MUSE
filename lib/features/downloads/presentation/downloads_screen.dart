@@ -219,8 +219,9 @@ Future<void> triggerTrackDownload(
     return;
   }
 
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  messenger
+    ?..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(content: Text('Preparing offline save for "${track.title}"…')),
     );
@@ -231,23 +232,33 @@ Future<void> triggerTrackDownload(
   if (!context.mounted) return;
 
   if (outcome.status == DownloadOutcomeStatus.requiresDirectSource) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(outcome.message),
-          duration: const Duration(seconds: 4),
-          action: SnackBarAction(
-            label: 'Import Audio',
-            onPressed: () =>
-                ref.read(localLibraryProvider.notifier).importAudioFiles(),
+    messenger?.hideCurrentSnackBar();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: MuseColors.surfaceElevated,
+        title: const Text('Offline Save Unavailable'),
+        content: Text(outcome.message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
           ),
-        ),
-      );
+          ElevatedButton.icon(
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              ref.read(localLibraryProvider.notifier).importAudioFiles();
+            },
+            icon: const Icon(Icons.audio_file_outlined, size: 18),
+            label: const Text('Import Audio'),
+          ),
+        ],
+      ),
+    );
     return;
   }
 
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
+  messenger
+    ?..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(outcome.message)));
 }

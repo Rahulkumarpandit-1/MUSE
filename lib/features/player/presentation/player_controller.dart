@@ -12,7 +12,6 @@ import '../../../core/config/app_config.dart';
 import '../../../data/models/music_source.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
-import '../../../data/providers/itunes_provider.dart';
 import '../../../data/providers/youtube_provider.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../downloads/presentation/download_controller.dart';
@@ -40,22 +39,14 @@ final audioEngineProvider = Provider<AudioEngine>((ref) {
   return engine;
 });
 
-/// Optional artwork & album enricher using keyless public metadata so
-/// streaming songs display clean 1:1 album artwork without watermarks or
-/// letterbox black bars.
+/// Optional artwork & album metadata enricher hook.
 final squareArtworkEnricherProvider =
     Provider<
       Future<({String? artworkUrl, String? albumTitle, String? genre})>
       Function(PlayableItem)
     >((ref) {
-      return (PlayableItem item) async {
-        if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
-          return (artworkUrl: null, albumTitle: null, genre: null);
-        }
-        return ITunesProvider(
-          httpClient: ref.read(museHttpClientProvider),
-        ).lookupSquareArtwork(item.title, item.artist);
-      };
+      return (PlayableItem item) async =>
+          (artworkUrl: null, albumTitle: null, genre: null);
     });
 
 /// Optional resolver that upgrades preview clips or metadata tracks to
@@ -103,19 +94,6 @@ final previewToYoutubeResolverProvider =
 String _normalizedSongKey(String title, String artist) =>
     '${title.trim().toLowerCase()}::${artist.trim().toLowerCase()}';
 
-String _baseSongKey(String title) {
-  var t = title.toLowerCase();
-  t = t.replaceAll(RegExp(r'[\(\[].*?[\)\]]'), ' ');
-  t = t.replaceAll(
-    RegExp(
-      r'\b(remix|slowed|reverb|nightcore|sped\s*up|8d|bass\s*boosted|karaoke|instrumental|cover|version|edit|mix|extended|vip)\b',
-    ),
-    ' ',
-  );
-  t = t.replaceAll(RegExp(r'[^a-z0-9]+'), ' ').trim();
-  return t;
-}
-
 bool _isRemixOrCloneVariant(String title, PlayableItem seed) {
   final seedLower = seed.title.toLowerCase();
   final seedHasRemix = seedLower.contains('remix') || seedLower.contains('mix');
@@ -138,69 +116,53 @@ bool _isRemixOrCloneVariant(String title, PlayableItem seed) {
   return junkTokens.any(lower.contains);
 }
 
-/// Fetches related original-artist songs when the playback queue approaches its end.
+bool _matchesSeedArtist(String candidateArtist, String seedArtist) {
+  final c = candidateArtist.trim().toLowerCase();
+  final s = seedArtist.trim().toLowerCase();
+  if (c.isEmpty || s.isEmpty) return false;
+  return c == s || c.contains(s) || s.contains(c);
+}
+
+/// Fetches a randomized, alternating mix of same-artist tracks and related
+/// other-artist songs when the playback queue approaches its end.
 final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
   return ({
     required PlayableItem seed,
     required Set<String> excludeKeys,
   }) async {
-    final selected = <PlayableItem>[];
+    final rng = Random();
     final seen = Set<String>.from(excludeKeys);
-    final seenBaseTitles = <String>{
-      if (_baseSongKey(seed.title).isNotEmpty) _baseSongKey(seed.title),
-    };
-    final artistCounts = <String, int>{};
+    final pool = <PlayableItem>[];
 
-    void tryAdd(PlayableItem candidate) {
+    void collect(PlayableItem candidate) {
       if (!candidate.isPlayable || candidate.isLiveStream) return;
       if (_isRemixOrCloneVariant(candidate.title, seed)) return;
 
       final norm = _normalizedSongKey(candidate.title, candidate.artist);
-      final baseTitle = _baseSongKey(candidate.title);
-      final artistKey = candidate.artist.trim().toLowerCase();
       final vid = candidate.youtubeVideoId;
 
       if (seen.contains(candidate.id) ||
           seen.contains(norm) ||
-          (baseTitle.isNotEmpty && seenBaseTitles.contains(baseTitle)) ||
           (vid != null && vid.isNotEmpty && seen.contains(vid))) {
-        return;
-      }
-
-      // Enforce artist diversity so queues play related original songs instead
-      // of 7 tracks or remixes of the exact same title/artist.
-      if (artistKey.isNotEmpty && (artistCounts[artistKey] ?? 0) >= 2) {
         return;
       }
 
       seen
         ..add(candidate.id)
         ..add(norm);
-      if (baseTitle.isNotEmpty) seenBaseTitles.add(baseTitle);
       if (vid != null && vid.isNotEmpty) seen.add(vid);
-      if (artistKey.isNotEmpty) {
-        artistCounts[artistKey] = (artistCounts[artistKey] ?? 0) + 1;
-      }
-      selected.add(candidate);
+      pool.add(candidate);
     }
 
-    // 1. Pull locally scored matches from Home + Library first (zero quota).
+    // 1. Collect locally scored matches from Home + Library (zero API quota).
     try {
       final recs = ref.read(recommendationsProvider);
       for (final ranked in recs.rankedTracks) {
-        if (selected.length >= 6) break;
         if (!ranked.track.isPlayable) continue;
-        tryAdd(PlayableItem.fromTrack(ranked.track));
+        collect(PlayableItem.fromTrack(ranked.track));
       }
     } catch (_) {}
 
-    if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
-      return selected.take(8).toList();
-    }
-
-    // 2. Fetch fresh related original songs across diverse artists via YouTube.
-    final config = ref.read(museConfigProvider).value ?? const MuseConfig();
-    final http = ref.read(museHttpClientProvider);
     final rawArtist = seed.artist
         .split(
           RegExp(r'\s+(?:ft\.?|feat\.?|featuring)\s+', caseSensitive: false),
@@ -210,57 +172,102 @@ final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
         .first
         .trim();
 
-    if (config.hasYoutubeKey &&
-        !YouTubeProvider.isKeyInCooldown(config.youtubeApiKey) &&
-        selected.length < 10) {
-      try {
-        final yt = YouTubeProvider(
-          httpClient: http,
-          apiKey: config.youtubeApiKey,
-        );
-        final genreSeed = seed.genres.isNotEmpty ? seed.genres.first : 'Pop';
-        final queryText =
-            rawArtist.isNotEmpty &&
-                _baseSongKey(rawArtist) != _baseSongKey(seed.title)
-            ? '$genreSeed songs similar to $rawArtist official audio'
-            : '$genreSeed popular original hit songs official audio';
+    // 2. Fetch fresh full-length songs via YouTube API (no iTunes previews).
+    if (!kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST')) {
+      final config = ref.read(museConfigProvider).value ?? const MuseConfig();
+      final http = ref.read(museHttpClientProvider);
+      if (config.hasYoutubeKey &&
+          !YouTubeProvider.isKeyInCooldown(config.youtubeApiKey) &&
+          pool.length < 18) {
+        try {
+          final yt = YouTubeProvider(
+            httpClient: http,
+            apiKey: config.youtubeApiKey,
+          );
+          final genreSeed = seed.genres.isNotEmpty ? seed.genres.first : 'Pop';
+          final queryText = rawArtist.isNotEmpty
+              ? '$rawArtist $genreSeed official audio'
+              : '$genreSeed popular original hit songs official audio';
 
-        final outcome = await yt.search(
-          SearchQuery(
-            text: queryText,
-            entityType: SearchEntityType.tracks,
-            limitPerProvider: 16,
-          ),
-          skipDurationsLookup: true,
-        );
-        for (final track in outcome.tracks) {
-          if (selected.length >= 10) break;
-          tryAdd(PlayableItem.fromTrack(track));
-        }
-      } catch (_) {}
+          final outcome = await yt.search(
+            SearchQuery(
+              text: queryText,
+              entityType: SearchEntityType.tracks,
+              limitPerProvider: 20,
+            ),
+            skipDurationsLookup: true,
+          );
+          for (final track in outcome.tracks) {
+            collect(PlayableItem.fromTrack(track));
+          }
+        } catch (_) {}
+      }
     }
 
-    if (selected.isEmpty) {
-      try {
-        final itunes = ITunesProvider(httpClient: http);
-        final genreQuery = seed.genres.isNotEmpty
-            ? seed.genres.first
-            : 'Pop hits';
-        final out = await itunes.search(
-          SearchQuery(
-            text: genreQuery,
-            entityType: SearchEntityType.tracks,
-            limitPerProvider: 12,
-          ),
-        );
-        for (final track in out.tracks) {
-          if (selected.length >= 10) break;
-          tryAdd(PlayableItem.fromTrack(track));
-        }
-      } catch (_) {}
+    if (pool.isEmpty) return const [];
+
+    // Split into same-artist and other-artist pools, shuffle randomly, and
+    // interleave with alternating counts (no hard 2-track cap per artist).
+    final sameArtist = <PlayableItem>[];
+    final byOtherArtist = <String, List<PlayableItem>>{};
+    for (final item in pool) {
+      if (_matchesSeedArtist(item.artist, rawArtist)) {
+        sameArtist.add(item);
+      } else {
+        final key = item.artist.trim().toLowerCase().isNotEmpty
+            ? item.artist.trim().toLowerCase()
+            : item.id;
+        byOtherArtist.putIfAbsent(key, () => []).add(item);
+      }
     }
 
-    return selected.take(10).toList();
+    sameArtist.shuffle(rng);
+    for (final list in byOtherArtist.values) {
+      list.shuffle(rng);
+    }
+
+    // Flatten other-artist tracks in randomized round-robin order so no single
+    // singer clusters back-to-back while keeping any count available.
+    final otherKeys = byOtherArtist.keys.toList()..shuffle(rng);
+    final otherInterleaved = <PlayableItem>[];
+    var added = true;
+    while (added) {
+      added = false;
+      for (final k in otherKeys) {
+        final bucket = byOtherArtist[k]!;
+        if (bucket.isNotEmpty) {
+          otherInterleaved.add(bucket.removeLast());
+          added = true;
+        }
+      }
+    }
+
+    final result = <PlayableItem>[];
+    var sameIdx = 0;
+    var otherIdx = 0;
+    // Randomly alternate between 1..2 other-artist songs and 1 same-artist song.
+    var otherStreakTarget = otherInterleaved.isNotEmpty
+        ? 1 + rng.nextInt(2)
+        : 0;
+    var otherStreak = 0;
+
+    while (result.length < 12 &&
+        (sameIdx < sameArtist.length || otherIdx < otherInterleaved.length)) {
+      final pickSame =
+          sameIdx < sameArtist.length &&
+          (otherIdx >= otherInterleaved.length ||
+              otherStreak >= otherStreakTarget);
+      if (pickSame) {
+        result.add(sameArtist[sameIdx++]);
+        otherStreak = 0;
+        otherStreakTarget = 1 + rng.nextInt(2);
+      } else if (otherIdx < otherInterleaved.length) {
+        result.add(otherInterleaved[otherIdx++]);
+        otherStreak++;
+      }
+    }
+
+    return result;
   };
 });
 
@@ -1313,14 +1320,17 @@ class PlayerNotifier extends Notifier<PlayerState> {
   }
 
   /// Manually appends fresh related tracks onto the active queue cleanly.
-  Future<int> loadMoreQueueTracks() => _fetchAndAppendInfiniteQueue();
+  /// When [force] is true (e.g. tapping the bottom button in Queue), appends
+  /// songs even if the Endless Queue toggle is currently off.
+  Future<int> loadMoreQueueTracks({bool force = false}) =>
+      _fetchAndAppendInfiniteQueue(force: force);
 
-  Future<int> _fetchAndAppendInfiniteQueue() async {
+  Future<int> _fetchAndAppendInfiniteQueue({bool force = false}) async {
     final seed = state.currentItem;
     if (_disposed ||
         seed == null ||
         seed.isLiveStream ||
-        !state.infiniteQueueEnabled ||
+        (!force && !state.infiniteQueueEnabled) ||
         _fetchingInfiniteQueue) {
       return 0;
     }

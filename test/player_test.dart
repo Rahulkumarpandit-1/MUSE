@@ -14,6 +14,8 @@ import 'package:muse/features/player/domain/playback_models.dart';
 import 'package:muse/features/player/presentation/now_playing_screen.dart';
 import 'package:muse/features/player/presentation/player_controller.dart';
 import 'package:muse/features/player/presentation/queue_sheet.dart';
+import 'package:muse/features/recommendations/recommendations.dart';
+import 'package:muse/features/search/presentation/search_providers.dart';
 import 'package:muse/shared/state/app_providers.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -724,6 +726,97 @@ void main() {
         await tester.tap(find.text('Open Queue'));
         await tester.pumpAndSettle();
         expect(find.text('Your queue is empty'), findsOneWidget);
+      },
+    );
+
+    test(
+      'infiniteQueueFetcher mixes same-artist and other-artist tracks without a 2-track cap or iTunes',
+      () async {
+        final ranked = [
+          for (var i = 1; i <= 4; i++)
+            RecommendedTrack(
+              track: Track(
+                id: 'same_$i',
+                title: 'Afterglow ($i)',
+                artistName: 'Nova',
+                sources: [
+                  TrackSource(
+                    providerType: MusicProviderType.youtube,
+                    providerTrackId: 'yt_same_$i',
+                    availability: PlaybackAvailability.embeddedPlayer,
+                  ),
+                ],
+              ),
+              score: 10.0 - i,
+              primaryReason: 'Liked Artist',
+            ),
+          for (var i = 1; i <= 4; i++)
+            RecommendedTrack(
+              track: Track(
+                id: 'other_$i',
+                title: 'City Lights $i',
+                artistName: 'Artist $i',
+                sources: [
+                  TrackSource(
+                    providerType: MusicProviderType.youtube,
+                    providerTrackId: 'yt_other_$i',
+                    availability: PlaybackAvailability.embeddedPlayer,
+                  ),
+                ],
+              ),
+              score: 8.0 - i * 0.1,
+              primaryReason: 'Popular',
+            ),
+        ];
+
+        final container = ProviderContainer(
+          overrides: [
+            recommendationsProvider.overrideWithValue(
+              RecommendationResult(
+                profile: const UserTasteProfile(),
+                rankedTracks: ranked,
+                mixes: const [],
+              ),
+            ),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        // Searchable providers should exclude ITunesProvider.
+        final searchProviders = container.read(searchableProvidersProvider);
+        expect(
+          searchProviders.any(
+            (p) => p.providerType == MusicProviderType.itunes,
+          ),
+          isFalse,
+        );
+
+        const seed = PlayableItem(
+          id: 'seed_nova',
+          title: 'Afterglow',
+          artist: 'Nova',
+          providerType: MusicProviderType.youtube,
+          availability: PlaybackAvailability.embeddedPlayer,
+          accentColor: MuseColors.primary,
+          youtubeVideoId: 'yt_seed_nova',
+        );
+
+        final results = await container.read(infiniteQueueFetcherProvider)(
+          seed: seed,
+          excludeKeys: {seed.id},
+        );
+
+        // All 4 same-artist tracks + 4 other-artist tracks are eligible
+        // (no 2-track cap per artist and no base-title exclusion).
+        final sameCount = results.where((e) => e.artist == 'Nova').length;
+        final otherCount = results.where((e) => e.artist != 'Nova').length;
+        expect(sameCount, 4);
+        expect(otherCount, 4);
+        // Should not dump all same-artist songs consecutively before any other artist.
+        expect(
+          results.take(3).where((e) => e.artist == 'Nova').length,
+          lessThan(3),
+        );
       },
     );
   });

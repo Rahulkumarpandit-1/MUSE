@@ -13,7 +13,6 @@ import '../../../data/models/artist.dart';
 import '../../../data/models/music_source.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
-import '../../../data/providers/itunes_provider.dart';
 import '../../../data/providers/youtube_provider.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/glass_container.dart';
@@ -83,79 +82,54 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
 
     final httpClient = ref.read(museHttpClientProvider);
     final config = ref.read(museConfigProvider).value ?? const MuseConfig();
-    final itunes = ITunesProvider(httpClient: httpClient);
     final lookupArtist = _cleanPrimaryArtistName(widget.artist.name);
 
     try {
-      final itunesFuture = itunes.fetchArtistDiscography(
-        lookupArtist,
-        providerArtistId: widget.artist.providerType == MusicProviderType.itunes
-            ? widget.artist.providerArtistId
-            : null,
-      );
-
-      final ytFuture =
+      final ytOutcome =
           config.hasYoutubeKey &&
               !YouTubeProvider.isKeyInCooldown(config.youtubeApiKey)
-          ? YouTubeProvider(
+          ? await YouTubeProvider(
               httpClient: httpClient,
               apiKey: config.youtubeApiKey,
             ).search(
               SearchQuery(
-                text: '$lookupArtist songs',
+                text: '$lookupArtist official audio songs',
                 entityType: SearchEntityType.tracks,
-                limitPerProvider: 12,
+                limitPerProvider: 15,
               ),
             )
-          : Future<ProviderSearchOutcome?>.value(null);
+          : null;
 
-      final results = await Future.wait([
-        itunesFuture.catchError(
-          (_) =>
-              (artist: null, albums: const <Album>[], songs: const <Track>[]),
-        ),
-        ytFuture.catchError((_) => null),
-      ]);
-
-      final itRes =
-          results[0]
-              as ({Artist? artist, List<Album> albums, List<Track> songs});
-      final ytOutcome = results[1] as ProviderSearchOutcome?;
-
-      // If strict artist lookup returned nothing, fall back to track search
-      // for original singles by that artist.
-      var itunesSongs = itRes.songs;
-      if (itunesSongs.isEmpty) {
-        itunesSongs = await itunes
-            .searchTracks(lookupArtist, limit: 15)
-            .catchError((_) => const <Track>[]);
-      }
-
-      // Merge songs cleanly keeping playable/YouTube sources preferred.
       final mergedSongs = <String, Track>{};
-      void mergeList(Iterable<Track> items) {
-        for (final t in items) {
+      if (ytOutcome != null) {
+        for (final t in ytOutcome.tracks) {
           final key = t.canonicalKey;
           final existing = mergedSongs[key];
           mergedSongs[key] = existing == null ? t : existing.mergeWith(t);
         }
       }
 
-      if (ytOutcome != null) mergeList(ytOutcome.tracks);
-      mergeList(itunesSongs);
-
-      final mergedAlbums = <String, Album>{};
-      for (final a in itRes.albums) {
-        final key = a.title.trim().toLowerCase();
-        mergedAlbums.putIfAbsent(key, () => a);
-      }
+      final songs = mergedSongs.values.toList();
+      final albums = <Album>[
+        for (final track in songs.take(8))
+          Album(
+            id: 'rel_${track.id}',
+            title: track.title,
+            artistName: track.artistName,
+            providerType: MusicProviderType.youtube,
+            providerAlbumId: track.id,
+            artworkUrl: track.artworkUrl,
+            releaseYear: track.releaseYear,
+            trackCount: 1,
+            availability: PlaybackAvailability.embeddedPlayer,
+          ),
+      ];
 
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _enrichedArtist = itRes.artist;
-        _albums = mergedAlbums.values.toList();
-        _topSongs = mergedSongs.values.toList();
+        _albums = albums;
+        _topSongs = songs;
       });
     } catch (e) {
       if (!mounted) return;
@@ -182,17 +156,25 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
     });
 
     final httpClient = ref.read(museHttpClientProvider);
+    final config = ref.read(museConfigProvider).value ?? const MuseConfig();
     List<Track> fetched = const [];
-    try {
-      fetched = await ITunesProvider(
-        httpClient: httpClient,
-      ).fetchAlbumTracks(album.providerAlbumId);
-      if (fetched.isEmpty) {
-        fetched = await ITunesProvider(
-          httpClient: httpClient,
-        ).searchTracks('${album.title} ${album.artistName}', limit: 15);
-      }
-    } catch (_) {}
+    if (config.hasYoutubeKey &&
+        !YouTubeProvider.isKeyInCooldown(config.youtubeApiKey)) {
+      try {
+        final out =
+            await YouTubeProvider(
+              httpClient: httpClient,
+              apiKey: config.youtubeApiKey,
+            ).search(
+              SearchQuery(
+                text: '${album.title} ${album.artistName} full songs',
+                entityType: SearchEntityType.tracks,
+                limitPerProvider: 12,
+              ),
+            );
+        fetched = out.tracks;
+      } catch (_) {}
+    }
 
     if (!mounted) return;
     setState(() {
