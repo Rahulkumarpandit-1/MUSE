@@ -31,8 +31,7 @@ final topArtistDiscoveryProvider = FutureProvider.family<List<Track>, String>((
     return const <Track>[];
   }
   final config = ref.read(museConfigProvider).value ?? const MuseConfig();
-  if (!config.hasYoutubeKey ||
-      YouTubeProvider.isKeyInCooldown(config.youtubeApiKey)) {
+  if (!config.hasYoutubeKey) {
     return const <Track>[];
   }
   final http = ref.read(museHttpClientProvider);

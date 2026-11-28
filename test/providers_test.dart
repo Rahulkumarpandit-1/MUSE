@@ -1099,5 +1099,81 @@ void main() {
         YouTubeProvider.clearCooldown('quota_exhausted_key_test');
       },
     );
+
+    test(
+      'HomeDiscoveryController interleaves tracks across artists so one artist never crowds Home',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'muse_cfg_youtube_api_key': 'valid_home_key',
+        });
+        final mockClient = MockClient((request) async {
+          if (request.url.path.endsWith('/search')) {
+            return http.Response(
+              jsonEncode({
+                'items': [
+                  {
+                    'id': {'videoId': 'p1'},
+                    'snippet': {
+                      'title': 'Post Malone - Circles (Official Audio)',
+                      'channelTitle': 'Post Malone',
+                    },
+                  },
+                  {
+                    'id': {'videoId': 'p2'},
+                    'snippet': {
+                      'title': 'Post Malone - Better Now (Official Audio)',
+                      'channelTitle': 'Post Malone',
+                    },
+                  },
+                  {
+                    'id': {'videoId': 'p3'},
+                    'snippet': {
+                      'title': 'Post Malone - I Fall Apart (Official Audio)',
+                      'channelTitle': 'Post Malone',
+                    },
+                  },
+                  {
+                    'id': {'videoId': 'w1'},
+                    'snippet': {
+                      'title': 'The Weeknd - Blinding Lights (Official Audio)',
+                      'channelTitle': 'The Weeknd',
+                    },
+                  },
+                  {
+                    'id': {'videoId': 'd1'},
+                    'snippet': {
+                      'title': 'Dua Lipa - Levitating (Official Audio)',
+                      'channelTitle': 'Dua Lipa',
+                    },
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          return http.Response(jsonEncode({'items': []}), 200);
+        });
+
+        final container = ProviderContainer(
+          overrides: [
+            museHttpClientProvider.overrideWithValue(
+              MuseHttpClient(client: mockClient),
+            ),
+            homeAutoLoadProvider.overrideWithValue(false),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await container.read(museConfigProvider.future);
+        await container
+            .read(homeDiscoveryProvider.notifier)
+            .loadForFilter('All', forceRefresh: true);
+
+        final tracks = container.read(homeDiscoveryProvider).liveTracks;
+        expect(tracks.length, 5);
+        // First 3 slots should feature 3 distinct artists instead of 3 Post Malone songs.
+        expect(tracks.take(3).map((t) => t.artistName).toSet().length, 3);
+      },
+    );
   });
 }

@@ -16,6 +16,10 @@ import '../../../data/models/track.dart';
 import '../../../data/providers/radio_browser_provider.dart';
 import '../../../data/providers/youtube_provider.dart';
 import '../../../shared/state/app_providers.dart';
+import '../../library/domain/library_models.dart';
+import '../../library/presentation/library_controller.dart';
+import '../../recommendations/data/recommendation_engine.dart';
+import '../../search/presentation/search_providers.dart';
 import '../data/mock_home_data.dart';
 
 /// Controls whether Home automatically queries live song feeds on startup.
@@ -83,8 +87,8 @@ class HomeDiscoveryState {
 /// configured Music API key (YouTube Data API v3), keeping search focused on
 /// official songs and deriving popular artists & releases from those results.
 class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
-  static const String _cachePrefix = 'muse_home_cache_v2_';
-  static const Duration _diskCacheTtl = Duration(hours: 6);
+  static const String _cachePrefix = 'muse_home_cache_v3_';
+  static const Duration _diskCacheTtl = Duration(minutes: 30);
 
   bool _disposed = false;
   int _seq = 0;
@@ -149,34 +153,69 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
         httpClient: ref.read(museHttpClientProvider),
         apiKey: config.youtubeApiKey,
       );
-      final variant = (DateTime.now().day + _refreshNonce) % 3;
+      final isLiveAuto = ref.read(homeAutoLoadProvider);
+      final variant =
+          (isLiveAuto ? DateTime.now().hour : DateTime.now().day) +
+          _refreshNonce;
+
+      // Personalize 'All' discovery from listener likes, history & searches.
+      String? interestQuery;
+      if (isLiveAuto && filter == 'All') {
+        try {
+          final lib =
+              ref.read(libraryControllerProvider).value ??
+              const LibrarySnapshot();
+          final searches = ref.read(searchProvider.select((s) => s.history));
+          final profile = const LocalRecommendationEngine().buildProfile(
+            library: lib,
+            searchHistory: searches,
+          );
+          if (profile.topArtists.isNotEmpty || profile.topGenres.isNotEmpty) {
+            final picks = <String>[
+              if (profile.topArtists.isNotEmpty)
+                profile.topArtists[variant % profile.topArtists.length],
+              if (profile.topGenres.isNotEmpty)
+                profile.topGenres[variant % profile.topGenres.length],
+            ];
+            if (picks.isNotEmpty) {
+              interestQuery = '${picks.join(' ')} mix official audio';
+            }
+          }
+        } catch (_) {}
+      }
+
       final q = switch (filter) {
-        'All' => switch (variant) {
-          0 => 'The Weeknd Dua Lipa SZA official audio',
-          1 => 'Bruno Mars Billie Eilish Sabrina Carpenter official audio',
-          _ => 'Taylor Swift Khalid Post Malone official audio',
-        },
-        'Global Top' => switch (variant) {
+        'All' =>
+          (interestQuery != null && variant % 2 == 0)
+              ? interestQuery
+              : switch (variant % 5) {
+                  0 => 'The Weeknd Dua Lipa SZA official audio',
+                  1 => 'Arijit Singh Diljit Dosanjh Pritam official audio',
+                  2 => 'Alan Walker Martin Garrix synth pop official audio',
+                  3 => 'Billie Eilish Olivia Rodrigo Sabrina Carpenter audio',
+                  _ => 'Justin Bieber Coldplay Imagine Dragons official audio',
+                },
+        'Global Top' => switch (variant % 3) {
           0 => 'Billboard Hot 100 top singles official audio',
           1 => 'Spotify global chart official audio tracks',
           _ => 'Global pop R&B hit singles official audio',
         },
-        'Bollywood' => switch (variant) {
+        'Bollywood' => switch (variant % 3) {
           0 => 'Arijit Singh Pritam official audio songs',
           1 => 'Shreya Ghoshal Vishal Shekhar official audio songs',
           _ => 'Amit Trivedi Atif Aslam official audio songs',
         },
-        'Punjabi' => switch (variant) {
+        'Punjabi' => switch (variant % 3) {
           0 => 'Diljit Dosanjh Karan Aujla official audio',
           1 => 'AP Dhillon Shubh official audio',
           _ => 'Sidhu Moose Wala Guru Randhawa official audio',
         },
-        'English' => switch (variant) {
+        'English' => switch (variant % 3) {
           0 => 'The Weeknd SZA Billie Eilish official audio',
           1 => 'Dua Lipa Sabrina Carpenter Bruno Mars official audio',
           _ => 'Harry Styles Ed Sheeran Olivia Rodrigo official audio',
         },
-        'Electro' || 'Electronic' => switch (variant) {
+        'Electro' || 'Electronic' => switch (variant % 3) {
           0 => 'Electronic EDM dance synth official audio',
           1 => 'Progressive house melodic bass official audio',
           _ => 'Future bass synthwave club official audio',
@@ -187,13 +226,18 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
         SearchQuery(
           text: q,
           entityType: SearchEntityType.all,
-          limitPerProvider: 15,
+          limitPerProvider: 18,
         ),
       );
-      songs = _annotateGenres(outcome.tracks, activeFilter: filter);
+      songs = _interleaveByArtist(
+        _annotateGenres(outcome.tracks, activeFilter: filter),
+      );
       if (forceRefresh && songs.length > 3) {
         final shift = _refreshNonce % songs.length;
-        songs = [...songs.skip(shift), ...songs.take(shift)];
+        songs = _interleaveByArtist([
+          ...songs.skip(shift),
+          ...songs.take(shift),
+        ]);
       }
       artists = outcome.artists;
     } on AppFailure catch (e) {
@@ -285,6 +329,33 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
     }
 
     return const <Track>[];
+  }
+
+  /// Round-robins tracks across distinct artists so no single singer clusters
+  /// multiple consecutive slots on the Home feed.
+  List<Track> _interleaveByArtist(List<Track> tracks) {
+    if (tracks.length <= 2) return tracks;
+    final byArtist = <String, List<Track>>{};
+    for (final t in tracks) {
+      final key = t.artistName.trim().toLowerCase().isEmpty
+          ? t.id
+          : t.artistName.trim().toLowerCase();
+      byArtist.putIfAbsent(key, () => []).add(t);
+    }
+    final keys = byArtist.keys.toList();
+    final interleaved = <Track>[];
+    var added = true;
+    while (added) {
+      added = false;
+      for (final k in keys) {
+        final bucket = byArtist[k]!;
+        if (bucket.isNotEmpty) {
+          interleaved.add(bucket.removeAt(0));
+          added = true;
+        }
+      }
+    }
+    return interleaved;
   }
 
   List<Track> _annotateGenres(

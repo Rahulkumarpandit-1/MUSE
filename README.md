@@ -1,141 +1,145 @@
-# MUSE — Personal Music Streaming & Discovery
+<div align="center">
 
-A personal music streaming and discovery application built with Flutter,
-inspired by modern music players but with its own identity and a focus
-on intelligent discovery and personalized listening.
+# MUSE
 
-> **Status: Phase 10 — Cloud Sync, Library Backup & Final Optimization** ✅
+**Personal Music Streaming, Discovery & Background Audio Player**
+
+[![Flutter](https://img.shields.io/badge/Flutter-3.44+-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
+[![Dart](https://img.shields.io/badge/Dart-3.12+-0175C2?logo=dart&logoColor=white)](https://dart.dev)
+[![Platform](https://img.shields.io/badge/Android-ARM64%20%7C%20ARMv7-3DDC84?logo=android&logoColor=white)](#download-apk)
+[![Tests](https://img.shields.io/badge/Tests-75%20Passing-2EA043)](#verification)
+
+Stream full-length songs in the background with Android lock-screen controls, explore live synced lyrics, tune into global radio, organize offline audio libraries, and personalize your feed without clutter.
+
+[**Download `muse.apk` (Android ARM64 · ~25 MB)**](./muse.apk)
+
+</div>
 
 ---
 
-## Supported Platforms
+## Download APK
 
-| Platform | Status |
-| -------- | ------ |
-| Android  | 🟢 Targeted |
-| Windows  | 🟡 Code ready (requires Visual Studio with C++ workload) |
-| iOS      | 🔵 Architecturally portable (not yet enabled) |
-| macOS    | 🔵 Architecturally portable (not yet enabled) |
+Pre-built release APK ready for Android (`arm64-v8a`, R8-minified & split-per-ABI):
+
+| Build | File | Notes |
+| --- | --- | --- |
+| **Android Release (Recommended)** | [`muse.apk`](./muse.apk) | `arm64-v8a` release build with background playback, shrunk & optimized (~25 MB) |
+
+> **Tip:** Enable **Install unknown apps** if sideloading directly on Android. For older 32-bit `armeabi-v7a` or `x86_64` devices, build with `flutter build apk --release --split-per-abi`.
+
+---
+
+## Key Features
+
+- **Native Background Playback & Media Controls**
+  - Resolves audio-only streams via `youtube_explode_dart` and plays through `just_audio` + `audio_service` (`MuseAudioHandler`) with full Android lock-screen controls, seekbar sync, headphone actions, and artwork notifications.
+  - Seamless fallback to embedded playback when a stream is restricted.
+- **Interest-Driven Home Discovery & Pull-to-Refresh**
+  - Adapts recommendations dynamically from your liked tracks, play history, and searches using an on-device scoring engine (`LocalRecommendationEngine`) with strict artist diversity so one artist never crowds the feed.
+  - Swipe down anywhere on Home to pull fresh mixes, charts, and Electro & Synth sets.
+- **Infinite Queue & Interactive Queue Sheet**
+  - Automatically appends a balanced, remix-filtered mix of same-artist and related tracks as you approach the end of the queue, or manually load more on scroll / button tap.
+  - Drag-and-drop reordering, **Play Next**, **Add to Queue**, **Clear**, integrated volume/seekbar controls, and **Sleep Timer**.
+- **Live Synced Lyrics**
+  - Multi-provider fallback chain (**Embedded tags → LRCLIB → NetEase → Lyrist → lyrics.ovh**) with tap-to-seek timestamp jumping and full-screen mode.
+- **Global Live Radio & Unified Search**
+  - Zero-quota search fallback ensures search stays responsive even under YouTube Data API v3 rate limits.
+  - Dedicated Radio Browser integration with country/genre filters and saveable stations.
+- **Local Library, Playlists & Offline CC Downloads**
+  - SQLite (`sqflite`) normalized library for liked tracks, playlists, followed artists, saved albums/stations, and play history.
+  - On-device audio file/folder scanner (`audio_metadata_reader`) and offline downloads for Creative Commons / direct-audio sources (Audius, Jamendo).
+- **Adaptive Obsidian Glass UI & Cloud Backup**
+  - Multiple live-switchable accent palettes, 3-breakpoint responsive navigation shell (`app_shell.dart`), and optional Supabase REST library backup/restore.
+
+---
 
 ## Tech Stack
 
-| Layer             | Technology                        |
-| ----------------- | --------------------------------- |
-| Framework         | Flutter 3.44.4                    |
-| Language          | Dart 3.12.2                       |
-| State management  | Riverpod                          |
-| Navigation        | GoRouter (StatefulShellRoute)     |
-| Design system     | Material 3 — custom MUSE theme    |
-| Typography        | Google Fonts (Poppins + Inter)    |
-| Audio playback    | `just_audio` + `just_audio_media_kit` (`media_kit_libs_windows_audio`) |
-| Background audio  | `audio_service` + `audio_session` (Android notification & lock screen) |
-| YouTube embed     | `youtube_player_iframe` (mobile/macOS) + `url_launcher` (Windows fallback) |
-| Networking        | `http` (cached, rate-limited JSON client) |
-| Local audio tags  | `file_picker` + `audio_metadata_reader` + `path` |
-| Settings storage  | `shared_preferences` (search history, config & local index) |
-| Local persistence | `sqflite` (Android) + `sqflite_common_ffi` (Windows/desktop) + `path_provider` |
-| Cloud sync        | Supabase REST API (optional — Phase 10, zero added deps) |
+| Layer | Implementation |
+| --- | --- |
+| **Framework** | Flutter 3.44+ · Dart 3.12+ |
+| **State Management** | Flutter Riverpod (`Notifier` / `AsyncNotifier` + granular `.select()`) |
+| **Navigation** | `go_router` (`StatefulShellRoute`) |
+| **Audio Engine** | `just_audio`, `just_audio_media_kit`, `audio_service`, `audio_session` |
+| **Stream Resolution** | `youtube_explode_dart` (with `youtube_player_iframe` fallback) |
+| **Persistence** | `sqflite` / `sqflite_common_ffi`, `shared_preferences` |
+| **Lyrics & Artwork** | `cached_network_image`, LRCLIB, NetEase, Lyrist, Cover Art Archive |
+| **Cloud Sync** | Supabase REST API (optional) |
 
-## Project Architecture
+---
 
-```
+## Architecture
+
+```text
 lib/
-├── main.dart                    # Entry point
-├── app/
-│   ├── app.dart                 # Root MaterialApp
-│   ├── bootstrap.dart           # Pre-frame initialization
-│   └── router.dart              # GoRouter configuration
+├── main.dart                         # App entry point
+├── app/                              # Bootstrap, MaterialApp & GoRouter shell
 ├── core/
-│   ├── config/                  # Env (--dart-define) & local API config
-│   ├── constants/               # App-wide constants
-│   ├── errors/                  # Sealed AppFailure error hierarchy
-│   ├── network/                 # Cached HTTP client & MusicBrainz RateLimiter
-│   ├── storage/                 # MuseDatabase (SQLite), SearchHistoryStore & LocalLibraryStore
-│   ├── theme/                   # Design system
-│   │   ├── muse_colors.dart     # Color palette
-│   │   ├── muse_spacing.dart    # Spacing & sizing tokens
-│   │   ├── muse_theme.dart      # ThemeData assembly
-│   │   ├── muse_typography.dart # Type scale
-│   │   └── theme.dart           # Barrel export
-│   └── utils/                   # General helpers
-├── features/
-│   ├── home/
-│   │   ├── data/                # Global English Pop & R&B Home catalog
-│   │   └── presentation/        # Home screen, live discovery controller & filter state
-│   ├── indie/
-│   │   └── presentation/        # Dedicated Jamendo Indie & Creative Commons screen
-│   ├── search/presentation/     # Unified search UI, quota guard & debounced state
-│   ├── radio/
-│   │   ├── data/                # RadioDiscoveryService (Radio Browser + Artist Radio)
-│   │   ├── domain/              # RadioMode, RadioDiscoveryPresets, GeneratedRadioMix
-│   │   └── presentation/        # RadioController & interactive RadioScreen
-│   ├── library/
-│   │   ├── data/                # LibraryRepository (normalized SQLite queries)
-│   │   ├── domain/              # Playlist, history, saved album/artist/station models
-│   │   └── presentation/        # LibraryController, LibraryScreen & collection views
-│   ├── player/
-│   │   ├── data/                # AudioEngine + MuseAudioHandler (just_audio & audio_service)
-│   │   ├── domain/              # PlayableItem, PlayerState, MuseRepeatMode
-│   │   └── presentation/        # PlayerNotifier, NowPlayingScreen & Queue sheet
-│   ├── playlists/presentation/  # Playlist dialogs, add-to-playlist sheet & PlaylistDetailScreen
-│   ├── artists/presentation/    # Full artist profiles, discography & stations
-│   ├── albums/presentation/     # Album detail sheet & full tracklist playback
-│   ├── downloads/               # Offline CC/direct-audio downloads & viewer
-│   ├── recommendations/
-│   │   ├── data/                # LocalRecommendationEngine (zero-cost content scoring)
-│   │   ├── domain/              # UserTasteProfile, RecommendedTrack, RecommendationMix
-│   │   └── presentation/        # Reactive recommendationsProvider & Riverpod integration
-│   ├── sync/                    # Optional Supabase REST cloud sync & JSON library backup
-│   └── settings/presentation/   # Settings screen, API key & cloud sync configuration
+│   ├── config/                       # Env (--dart-define) & local credential store
+│   ├── network/                      # Cached HTTP client & rate limiter
+│   ├── storage/                      # SQLite schema & local audio scanner store
+│   └── theme/                        # Adaptive Obsidian Glass Material 3 tokens
 ├── data/
-│   ├── models/                  # Track, Artist, Album, RadioStation, Lyrics, SearchQuery
-│   ├── repositories/            # UnifiedSearchRepository & LyricsRepository
-│   ├── providers/               # Apple iTunes, Deezer, YouTube, Radio Browser, MusicBrainz + CAA, Jamendo, Local & Lyrics adapters
-│   └── services/                # App services
-└── shared/
-    ├── state/                   # App providers & config/local library notifiers
-    └── widgets/                 # Reusable UI components
-        ├── app_shell.dart       # 3-breakpoint responsive navigation shell
-        ├── lyrics_sheet.dart    # Multi-provider lyrics viewer (synced/plain)
-        ├── media_card.dart      # Album/mix/artist discovery cards
-        ├── muse_artwork.dart    # Network + procedural fallback artwork
-        ├── player_bar.dart      # Persistent bottom player & mini-player
-        ├── section_header.dart  # Section title headers
-        ├── source_badge.dart    # Provider/availability pill
-        └── track_list_tile.dart # Track rows with source, lyrics & duration
+│   ├── models/                       # Canonical Track, Artist, Album, Lyrics, RadioStation
+│   ├── providers/                    # YouTube (+ stream resolver), Radio Browser,
+│   │                                 # Audius, Jamendo, MusicBrainz, Local & Lyrics
+│   └── repositories/                 # UnifiedSearchRepository & LyricsRepository
+├── features/
+│   ├── home/                         # Personalized discovery & pull-to-refresh Home
+│   ├── search/                       # Unified typo-tolerant Search & quick discovery
+│   ├── player/                       # AudioEngine, MuseAudioHandler, Queue & Now Playing
+│   ├── radio/                        # Global Internet Radio stations & mixes
+│   ├── library/                      # Likes, History, Playlists, Local Music & Stations
+│   ├── recommendations/              # Local taste profiling & mix builder
+│   ├── downloads/                    # Direct-audio offline download manager
+│   ├── sync/                         # Supabase library backup & JSON export/import
+│   └── settings/                     # Themes, lyrics provider priority, sleep timer & keys
+└── shared/widgets/                   # Glass containers, artwork cards, track actions
 ```
 
-## Getting Started
+---
+
+## Build & Run Locally
 
 ### Prerequisites
 
-- Flutter ≥ 3.44.0
-- Android SDK 36+ (with accepted licenses)
-- **Windows builds**: Visual Studio with "Desktop development with C++" workload
+- **Flutter SDK** `>= 3.44.0`
+- **Android SDK** `>= 36` (with Java 17+)
+- **Windows desktop builds** (optional): Visual Studio with Desktop development with C++
 
-### Setup
+### Commands
 
 ```bash
-# Clone or navigate to the project
+# 1. Clone the repository
+git clone https://github.com/Rahulkumarpandit-1/MUSE.git
 cd MUSE
 
-# Get dependencies
+# 2. Install packages
 flutter pub get
 
-# Accept Android licenses (if not already)
-flutter doctor --android-licenses
+# 3. Run on Android (or pass custom keys via --dart-define)
+flutter run -d android
 
-# Apple iTunes, Deezer, Radio Browser, MusicBrainz + Cover Art Archive, and Lyrics work without any API key!
-# Optional YouTube Data API v3 key (or Jamendo Client ID) can be added in Settings at runtime or passed via --dart-define:
-flutter run -d android --dart-define=YOUTUBE_API_KEY=your_key --dart-define=JAMENDO_CLIENT_ID=your_id
-
-# Run on Windows (requires Visual Studio with C++ workload)
+# 4. Run on Windows
 flutter run -d windows
+
+# 5. Build compact per-ABI release APKs (~22-26 MB each)
+flutter build apk --release --split-per-abi
 ```
 
-### Optional Cloud Sync (Supabase SQL Setup)
+### Verification
 
-In **Settings → Cloud Sync & Backup**, you can also copy the SQL schema in one click or run it in your Supabase SQL Editor:
+```bash
+dart format --output=none --set-exit-if-changed lib/ test/
+dart analyze --fatal-infos
+flutter test -j 1
+```
+
+---
+
+## Optional Supabase Cloud Sync Schema
+
+Configure credentials under **Settings → Cloud Sync & Backup**:
 
 ```sql
 CREATE TABLE IF NOT EXISTS library_backups (
@@ -147,66 +151,16 @@ CREATE TABLE IF NOT EXISTS library_backups (
   created_at timestamptz DEFAULT now(),
   updated_at timestamptz DEFAULT now()
 );
+
 ALTER TABLE library_backups ENABLE ROW LEVEL SECURITY;
+
 CREATE POLICY "Users manage own backups" ON library_backups
   FOR ALL USING (auth.uid() = user_id)
   WITH CHECK (auth.uid() = user_id);
 ```
 
-### Analysis, Formatting & Tests
+---
 
-```bash
-dart analyze
-dart format lib/ test/
-flutter test
-```
-
-## Development Phases
-
-| Phase | Description | Status |
-| ----- | ----------- | ------ |
-| 1     | Project setup, architecture & theme | ✅ Complete |
-| 2     | Responsive navigation & home UI with mock data | ✅ Complete |
-| 3     | Music data models, provider interfaces & unified search | ✅ Complete |
-| 4     | Provider integrations + multi-provider lyrics fallback | ✅ Complete |
-| 5     | Music player & playback state management | ✅ Complete |
-| 6     | Library, favorites, playlists & history | ✅ Complete |
-| 7     | Radio & discovery | ✅ Complete |
-| 8     | Local recommendation engine + Electro & habit discovery | ✅ Complete |
-| 9     | Obsidian Glass UI, Artist profiles, Infinite Queue & Offline Downloads | ✅ Complete |
-| 10    | Supabase cloud sync, library backup & final optimization | ✅ Complete |
-
-## Design System
-
-MUSE uses a fully custom dark theme built on Material 3:
-
-- **Background**: dark charcoal (#0D0D0F)
-- **Primary accent**: warm amber/gold (#E8A948)
-- **Secondary accent**: cool teal (#5BC5A7)
-- **Tertiary accent**: soft lavender (#9B8FD4)
-- **Headings**: Poppins
-- **Body text**: Inter
-- **Spacing**: 4px grid system
-
-## Music & Lyrics Providers
-
-| Provider | Purpose | Auth / Status |
-| -------- | ------- | ------------- |
-| Apple iTunes | Global mainstream singer search, Top Charts, 600×600 covers & 30s AAC previews | Free, no key required (Live) |
-| Deezer | Additional mainstream singer search & 30s MP3 previews where regionally available | Free, no key required (Live) |
-| YouTube | Optional Data API v3 full music videos & embedded playback | Free Google Cloud API key (optional) |
-| Radio Browser | Global live internet radio stations & mood streams | Free, no key required (Live) |
-| MusicBrainz + Cover Art Archive | Rate-limited (1 req/s) artist/album metadata + official front artwork | Free, no key required (Live) |
-| Jamendo (Indie & CC) | Dedicated Creative Commons section (`/library/indie`, separated from main Home) | Optional `client_id` |
-| Local files | Audio file & folder import + ID3/Vorbis metadata | On-device (Live) |
-| Lyrics (3-Stage Chain) | Embedded tags → LRCLIB (synced/plain) → lyrics.ovh fallback | Free, no key required (Live) |
-
-## License
-
-Private project — not published to pub.dev.
-
-## Notes
-
-- Never extracts protected audio streams or bypasses access controls.
-- Respects provider terms, branding requirements and API rate limits.
-- API keys must be stored in environment configuration, never in source control.
+<div align="center">
+  Built with Flutter by <a href="https://github.com/Rahulkumarpandit-1">Rahul Kumar</a>
+</div>
