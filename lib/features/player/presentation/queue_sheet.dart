@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
+import '../../../core/theme/muse_theme.dart';
 import '../../../shared/widgets/glass_container.dart';
 import '../../../shared/widgets/muse_artwork.dart';
 import '../../../shared/widgets/source_badge.dart';
@@ -74,19 +75,53 @@ class _MuseQueueSheetBody extends ConsumerWidget {
                           Text(
                             state.queue.isEmpty
                                 ? 'No tracks queued'
+                                : state.infiniteQueueEnabled
+                                ? '${state.queue.length} track(s) · Auto-expanding · Drag to reorder'
                                 : '${state.queue.length} track(s) · Drag to reorder',
                             style: textTheme.bodySmall,
                           ),
                         ],
                       ),
                     ),
+                    if (state.queue.isNotEmpty)
+                      TextButton.icon(
+                        onPressed: state.isLoadingInfiniteQueue
+                            ? null
+                            : () async {
+                                final added = await notifier
+                                    .loadMoreQueueTracks();
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context)
+                                    ..hideCurrentSnackBar()
+                                    ..showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          added > 0
+                                              ? 'Added $added more song(s) to queue.'
+                                              : 'No additional tracks found right now.',
+                                        ),
+                                      ),
+                                    );
+                                }
+                              },
+                        icon: state.isLoadingInfiniteQueue
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.add_rounded, size: 17),
+                        label: const Text('More'),
+                      ),
                     if (state.queue.length > 2)
                       IconButton(
                         onPressed: notifier.shuffleQueue,
-                        icon: const Icon(
+                        icon: Icon(
                           Icons.shuffle_rounded,
                           size: 20,
-                          color: MuseColors.primaryLight,
+                          color: context.musePrimaryLight,
                         ),
                         tooltip: 'Shuffle upcoming queue',
                       ),

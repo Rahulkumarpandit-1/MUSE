@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/muse_colors.dart';
 import '../../core/theme/muse_spacing.dart';
+import '../../core/theme/muse_theme.dart';
 import 'glass_container.dart';
 import 'muse_logo.dart';
 import 'player_bar.dart';
@@ -194,10 +195,12 @@ class _MediumNavRail extends StatelessWidget {
               child: IconButton(
                 onPressed: () => onDestinationSelected(i),
                 icon: Icon(selected ? dest.selectedIcon : dest.icon),
-                color: selected ? MuseColors.primary : MuseColors.textSecondary,
+                color: selected
+                    ? context.musePrimary
+                    : MuseColors.textSecondary,
                 style: IconButton.styleFrom(
                   backgroundColor: selected
-                      ? MuseColors.primaryContainer
+                      ? context.musePrimaryContainer
                       : Colors.transparent,
                   minimumSize: const Size(48, 48),
                   shape: const RoundedRectangleBorder(
@@ -218,11 +221,11 @@ class _MediumNavRail extends StatelessWidget {
                     : Icons.settings_outlined,
               ),
               color: isSettingsSelected
-                  ? MuseColors.primary
+                  ? context.musePrimary
                   : MuseColors.textSecondary,
               style: IconButton.styleFrom(
                 backgroundColor: isSettingsSelected
-                    ? MuseColors.primaryContainer
+                    ? context.musePrimaryContainer
                     : Colors.transparent,
                 minimumSize: const Size(48, 48),
                 shape: const RoundedRectangleBorder(
@@ -279,7 +282,7 @@ class _DesktopSidebar extends StatelessWidget {
                 Text(
                   AppStrings.appName,
                   style: textTheme.headlineMedium?.copyWith(
-                    color: MuseColors.primary,
+                    color: context.musePrimary,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 2,
                   ),
@@ -393,7 +396,7 @@ class _SidebarItemState extends State<_SidebarItem> {
   @override
   Widget build(BuildContext context) {
     final color = widget.selected
-        ? MuseColors.primaryLight
+        ? context.musePrimaryLight
         : _hovered
         ? MuseColors.textPrimary
         : MuseColors.textSecondary;
@@ -416,14 +419,14 @@ class _SidebarItemState extends State<_SidebarItem> {
           ),
           decoration: BoxDecoration(
             color: widget.selected
-                ? MuseColors.primary.withValues(alpha: 0.16)
+                ? context.musePrimary.withValues(alpha: 0.16)
                 : _hovered
                 ? Colors.white.withValues(alpha: 0.06)
                 : Colors.transparent,
             borderRadius: MuseSpacing.borderRadiusMd,
             border: widget.selected
                 ? Border.all(
-                    color: MuseColors.primary.withValues(alpha: 0.35),
+                    color: context.musePrimary.withValues(alpha: 0.35),
                     width: 1,
                   )
                 : null,
@@ -511,7 +514,7 @@ class _MobileNavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? MuseColors.primaryLight : MuseColors.textTertiary;
+    final color = selected ? context.musePrimaryLight : MuseColors.textTertiary;
 
     return GestureDetector(
       onTap: onTap,
@@ -526,7 +529,7 @@ class _MobileNavItem extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
               decoration: BoxDecoration(
                 color: selected
-                    ? MuseColors.primary.withValues(alpha: 0.16)
+                    ? context.musePrimary.withValues(alpha: 0.16)
                     : Colors.transparent,
                 borderRadius: MuseSpacing.borderRadiusRound,
               ),

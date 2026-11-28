@@ -104,17 +104,20 @@ class GlassContainer extends StatelessWidget {
 class MuseAmbientBackdrop extends StatelessWidget {
   const MuseAmbientBackdrop({
     required this.child,
-    this.primaryGlow = MuseColors.primary,
-    this.secondaryGlow = MuseColors.secondary,
+    this.primaryGlow,
+    this.secondaryGlow,
     super.key,
   });
 
   final Widget child;
-  final Color primaryGlow;
-  final Color secondaryGlow;
+  final Color? primaryGlow;
+  final Color? secondaryGlow;
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final resolvedPrimary = primaryGlow ?? cs.primary;
+    final resolvedSecondary = secondaryGlow ?? cs.secondary;
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -134,8 +137,8 @@ class MuseAmbientBackdrop extends StatelessWidget {
                       shape: BoxShape.circle,
                       gradient: RadialGradient(
                         colors: [
-                          primaryGlow.withValues(alpha: 0.14),
-                          primaryGlow.withValues(alpha: 0.0),
+                          resolvedPrimary.withValues(alpha: 0.14),
+                          resolvedPrimary.withValues(alpha: 0.0),
                         ],
                       ),
                     ),
@@ -153,8 +156,8 @@ class MuseAmbientBackdrop extends StatelessWidget {
                       shape: BoxShape.circle,
                       gradient: RadialGradient(
                         colors: [
-                          secondaryGlow.withValues(alpha: 0.10),
-                          secondaryGlow.withValues(alpha: 0.0),
+                          resolvedSecondary.withValues(alpha: 0.10),
+                          resolvedSecondary.withValues(alpha: 0.0),
                         ],
                       ),
                     ),

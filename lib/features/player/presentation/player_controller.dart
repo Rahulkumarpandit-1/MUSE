@@ -11,7 +11,6 @@ import '../../../core/config/app_config.dart';
 import '../../../data/models/music_source.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
-import '../../../data/providers/audius_provider.dart';
 import '../../../data/providers/itunes_provider.dart';
 import '../../../data/providers/youtube_provider.dart';
 import '../../../shared/state/app_providers.dart';
@@ -95,26 +94,6 @@ final previewToYoutubeResolverProvider =
           } catch (_) {}
         }
 
-        // Zero-quota fallback: check Audius for a full-length direct MP3 stream.
-        try {
-          final audius = AudiusProvider(httpClient: http);
-          final out = await audius.search(
-            SearchQuery(
-              text: '${item.title} ${item.artist}'.trim(),
-              entityType: SearchEntityType.tracks,
-              limitPerProvider: 3,
-            ),
-          );
-          final lowerTitle = item.title.trim().toLowerCase();
-          for (final t in out.tracks) {
-            if (t.isPlayable &&
-                (t.title.toLowerCase().contains(lowerTitle) ||
-                    lowerTitle.contains(t.title.toLowerCase()))) {
-              return PlayableItem.fromTrack(t);
-            }
-          }
-        } catch (_) {}
-
         return null;
       };
     });
@@ -151,73 +130,78 @@ final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
     try {
       final recs = ref.read(recommendationsProvider);
       for (final ranked in recs.rankedTracks) {
-        if (selected.length >= 5) break;
+        if (selected.length >= 6) break;
         if (!ranked.track.isPlayable) continue;
         tryAdd(PlayableItem.fromTrack(ranked.track));
       }
     } catch (_) {}
 
     if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
-      return selected.take(5).toList();
+      return selected.take(8).toList();
     }
 
-    // 2. Fetch fresh similar songs via keyless Audius first (0 YouTube quota),
-    // falling back to YouTube only when key is healthy and not in cooldown.
+    // 2. Fetch fresh original songs via YouTube (when healthy) + iTunes charts
+    // so continuous queues stay original-artist focused without remix clutter.
     final config = ref.read(museConfigProvider).value ?? const MuseConfig();
-    if (selected.length < 4) {
-      try {
-        final audius = AudiusProvider(
-          httpClient: ref.read(museHttpClientProvider),
-        );
-        final genreSeed = seed.genres.isNotEmpty
-            ? seed.genres.first
-            : 'Electronic';
-        final out = await audius.search(
-          SearchQuery(
-            text: seed.artist.trim().isNotEmpty ? seed.artist : genreSeed,
-            entityType: SearchEntityType.tracks,
-            limitPerProvider: 6,
-          ),
-        );
-        for (final track in out.tracks) {
-          if (selected.length >= 6) break;
-          tryAdd(PlayableItem.fromTrack(track));
-        }
-      } catch (_) {}
-    }
+    final http = ref.read(museHttpClientProvider);
+    final rawArtist = seed.artist
+        .split(
+          RegExp(r'\s+(?:ft\.?|feat\.?|featuring)\s+', caseSensitive: false),
+        )
+        .first
+        .split(',')
+        .first
+        .trim();
 
     if (config.hasYoutubeKey &&
         !YouTubeProvider.isKeyInCooldown(config.youtubeApiKey) &&
-        selected.length < 3) {
+        selected.length < 8) {
       try {
         final yt = YouTubeProvider(
-          httpClient: ref.read(museHttpClientProvider),
+          httpClient: http,
           apiKey: config.youtubeApiKey,
         );
-        final artistSeed = seed.artist.trim();
         final genreSeed = seed.genres.isNotEmpty ? seed.genres.first : 'Pop';
-        final queryText = artistSeed.isNotEmpty
-            ? '$artistSeed official audio'
-            : '$genreSeed official audio';
+        final queryText = rawArtist.isNotEmpty
+            ? '$rawArtist top songs official audio'
+            : '$genreSeed hit songs official audio';
 
         final outcome = await yt.search(
           SearchQuery(
             text: queryText,
             entityType: SearchEntityType.tracks,
-            limitPerProvider: 6,
+            limitPerProvider: 12,
           ),
           skipDurationsLookup: true,
         );
         for (final track in outcome.tracks) {
-          if (selected.length >= 6) break;
+          if (selected.length >= 10) break;
           tryAdd(PlayableItem.fromTrack(track));
         }
-      } catch (_) {
-        // Non-fatal: keep any locally matched items gracefully.
-      }
+      } catch (_) {}
     }
 
-    return selected.take(6).toList();
+    if (selected.length < 10) {
+      try {
+        final itunes = ITunesProvider(httpClient: http);
+        final queryText = rawArtist.isNotEmpty
+            ? rawArtist
+            : (seed.genres.isNotEmpty ? seed.genres.first : 'Pop');
+        final out = await itunes.search(
+          SearchQuery(
+            text: queryText,
+            entityType: SearchEntityType.tracks,
+            limitPerProvider: 10,
+          ),
+        );
+        for (final track in out.tracks) {
+          if (selected.length >= 10) break;
+          tryAdd(PlayableItem.fromTrack(track));
+        }
+      } catch (_) {}
+    }
+
+    return selected.take(10).toList();
   };
 });
 
@@ -1129,9 +1113,12 @@ class PlayerNotifier extends Notifier<PlayerState> {
       return;
     }
     final remaining = (state.queue.length - 1) - state.currentIndex;
-    if (remaining > 1) return;
+    if (remaining > 4) return;
     await _fetchAndAppendInfiniteQueue();
   }
+
+  /// Manually appends fresh related tracks onto the active queue cleanly.
+  Future<int> loadMoreQueueTracks() => _fetchAndAppendInfiniteQueue();
 
   Future<int> _fetchAndAppendInfiniteQueue() async {
     final seed = state.currentItem;

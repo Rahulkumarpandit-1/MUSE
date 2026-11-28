@@ -11,6 +11,7 @@ import 'package:youtube_player_iframe/youtube_player_iframe.dart' as yt_iframe;
 
 import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
+import '../../../core/theme/muse_theme.dart';
 import '../../../data/models/artist.dart';
 import '../../../data/models/lyrics.dart';
 import '../../../shared/state/app_providers.dart';
@@ -42,6 +43,7 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
 
 class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   bool _showLyrics = false;
+  bool _fullscreenLyrics = false;
 
   @override
   Widget build(BuildContext context) {
@@ -136,7 +138,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                   Text(
                                     item.nowPlayingSubtitle,
                                     style: textTheme.labelMedium?.copyWith(
-                                      color: MuseColors.primaryLight,
+                                      color: context.musePrimaryLight,
                                       fontWeight: FontWeight.w600,
                                     ),
                                     maxLines: 1,
@@ -157,9 +159,12 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                 fillAlpha: 0.45,
                                 child: InkWell(
                                   borderRadius: MuseSpacing.borderRadiusRound,
-                                  onTap: () => setState(
-                                    () => _showLyrics = !_showLyrics,
-                                  ),
+                                  onTap: () => setState(() {
+                                    _showLyrics = !_showLyrics;
+                                    if (!_showLyrics) {
+                                      _fullscreenLyrics = false;
+                                    }
+                                  }),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: MuseSpacing.md,
@@ -174,7 +179,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                               : Icons.lyrics_outlined,
                                           size: 16,
                                           color: _showLyrics
-                                              ? MuseColors.primary
+                                              ? context.musePrimary
                                               : MuseColors.textPrimary,
                                         ),
                                         const SizedBox(width: 6),
@@ -240,7 +245,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                   const SizedBox(width: MuseSpacing.xxxl),
                                   Expanded(
                                     flex: 5,
-                                    child: _InlineLyricsPanel(item: item),
+                                    child: _InlineLyricsPanel(
+                                      item: item,
+                                      isFullscreen: false,
+                                      onToggleFullscreen: () => setState(
+                                        () => _fullscreenLyrics = true,
+                                      ),
+                                    ),
                                   ),
                                 ],
                               )
@@ -259,12 +270,22 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                         ),
                                       ),
                                     ),
-                                  if (_showLyrics) ...[
+                                  if (_showLyrics && !_fullscreenLyrics) ...[
                                     if (item.isYouTube)
                                       const SizedBox(height: MuseSpacing.sm),
                                     Expanded(
                                       flex: item.isYouTube ? 6 : 10,
-                                      child: _InlineLyricsPanel(item: item),
+                                      child: _InlineLyricsPanel(
+                                        item: item,
+                                        isFullscreen: false,
+                                        onToggleFullscreen: () => setState(
+                                          () => _fullscreenLyrics = true,
+                                        ),
+                                        onClose: () => setState(() {
+                                          _showLyrics = false;
+                                          _fullscreenLyrics = false;
+                                        }),
+                                      ),
                                     ),
                                   ],
                                 ],
@@ -281,6 +302,73 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
               },
             ),
           ),
+          if (_fullscreenLyrics)
+            Positioned.fill(
+              child: Material(
+                color: MuseColors.background.withValues(alpha: 0.96),
+                child: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(MuseSpacing.lg),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.title,
+                                    style: textTheme.titleLarge,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  Text(
+                                    item.artist,
+                                    style: textTheme.bodySmall,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: () =>
+                                  setState(() => _fullscreenLyrics = false),
+                              icon: const Icon(Icons.close_fullscreen_rounded),
+                              tooltip: 'Minimize lyrics',
+                            ),
+                            IconButton(
+                              onPressed: () => setState(() {
+                                _fullscreenLyrics = false;
+                                _showLyrics = false;
+                              }),
+                              icon: const Icon(Icons.close_rounded),
+                              tooltip: 'Close lyrics',
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: MuseSpacing.md),
+                        Expanded(
+                          child: _InlineLyricsPanel(
+                            item: item,
+                            isFullscreen: true,
+                            onToggleFullscreen: () =>
+                                setState(() => _fullscreenLyrics = false),
+                            onClose: () => setState(() {
+                              _fullscreenLyrics = false;
+                              _showLyrics = false;
+                            }),
+                          ),
+                        ),
+                        const SizedBox(height: MuseSpacing.md),
+                        const _SeekBarSection(),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -632,7 +720,7 @@ class _ControlDeck extends ConsumerWidget {
                 onPressed: notifier.toggleShuffle,
                 icon: const Icon(Icons.shuffle_rounded),
                 color: shuffleEnabled
-                    ? MuseColors.primary
+                    ? context.musePrimary
                     : MuseColors.textSecondary,
                 tooltip: 'Shuffle',
               ),
@@ -651,14 +739,16 @@ class _ControlDeck extends ConsumerWidget {
                   height: 62,
                   decoration: BoxDecoration(
                     gradient: item.isPlayable
-                        ? MuseColors.primaryGradient
+                        ? context.musePrimaryGradient
                         : null,
                     color: item.isPlayable ? null : MuseColors.surfaceHighlight,
                     shape: BoxShape.circle,
                     boxShadow: item.isPlayable
                         ? [
                             BoxShadow(
-                              color: MuseColors.primary.withValues(alpha: 0.42),
+                              color: context.musePrimary.withValues(
+                                alpha: 0.42,
+                              ),
                               blurRadius: 20,
                               offset: const Offset(0, 6),
                             ),
@@ -701,7 +791,7 @@ class _ControlDeck extends ConsumerWidget {
                       : Icons.repeat_rounded,
                 ),
                 color: repeatMode != MuseRepeatMode.off
-                    ? MuseColors.primary
+                    ? context.musePrimary
                     : MuseColors.textSecondary,
                 tooltip: repeatMode.label,
               ),
@@ -1172,19 +1262,66 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
 
 // ── Inline Synced Lyrics Panel ─────────────────────────────────────────
 
-class _InlineLyricsPanel extends ConsumerWidget {
-  const _InlineLyricsPanel({required this.item});
+class _InlineLyricsPanel extends ConsumerStatefulWidget {
+  const _InlineLyricsPanel({
+    required this.item,
+    this.isFullscreen = false,
+    this.onToggleFullscreen,
+    this.onClose,
+  });
 
   final PlayableItem item;
+  final bool isFullscreen;
+  final VoidCallback? onToggleFullscreen;
+  final VoidCallback? onClose;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_InlineLyricsPanel> createState() => _InlineLyricsPanelState();
+}
+
+class _InlineLyricsPanelState extends ConsumerState<_InlineLyricsPanel> {
+  final ScrollController _scrollController = ScrollController();
+  final Map<int, GlobalKey> _lineKeys = {};
+  int _lastAutoScrolledIdx = -1;
+  String? _lastTrackId;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _maybeScrollToLine(int activeIdx) {
+    if (activeIdx < 0 || activeIdx == _lastAutoScrolledIdx) return;
+    _lastAutoScrolledIdx = activeIdx;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _lineKeys[activeIdx]?.currentContext;
+      if (ctx != null) {
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.36,
+          duration: const Duration(milliseconds: 340),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_lastTrackId != widget.item.id) {
+      _lastTrackId = widget.item.id;
+      _lastAutoScrolledIdx = -1;
+      _lineKeys.clear();
+    }
+
     final query = LyricsQuery(
-      title: item.title,
-      artist: item.artist,
-      album: item.album,
-      duration: item.duration,
-      localFilePath: item.localFilePath,
+      title: widget.item.title,
+      artist: widget.item.artist,
+      album: widget.item.album,
+      duration: widget.item.duration,
+      localFilePath: widget.item.localFilePath,
     );
     final asyncLyrics = ref.watch(lyricsLookupProvider(query));
     final position = ref.watch(playerProvider.select((s) => s.position));
@@ -1218,6 +1355,58 @@ class _InlineLyricsPanel extends ConsumerWidget {
             );
           }
 
+          Widget headerRow(String label) => Row(
+            children: [
+              Flexible(
+                child: SourceBadge(
+                  label: label,
+                  accentColor: context.museSecondary,
+                  compact: true,
+                ),
+              ),
+              if (result.hasSyncedLyrics) ...[
+                const SizedBox(width: MuseSpacing.sm),
+                Expanded(
+                  child: Text(
+                    'Tap line to jump',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: textTheme.labelSmall?.copyWith(
+                      color: MuseColors.textTertiary,
+                    ),
+                  ),
+                ),
+              ] else
+                const Spacer(),
+              if (widget.onToggleFullscreen != null)
+                IconButton(
+                  onPressed: widget.onToggleFullscreen,
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 18,
+                  icon: Icon(
+                    widget.isFullscreen
+                        ? Icons.close_fullscreen_rounded
+                        : Icons.open_in_full_rounded,
+                    color: MuseColors.textSecondary,
+                  ),
+                  tooltip: widget.isFullscreen
+                      ? 'Exit full screen'
+                      : 'Full screen lyrics',
+                ),
+              if (widget.onClose != null && !widget.isFullscreen)
+                IconButton(
+                  onPressed: widget.onClose,
+                  visualDensity: VisualDensity.compact,
+                  iconSize: 18,
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: MuseColors.textSecondary,
+                  ),
+                  tooltip: 'Close lyrics',
+                ),
+            ],
+          );
+
           if (result.hasSyncedLyrics) {
             var activeIdx = -1;
             for (int i = 0; i < result.syncedLines.length; i++) {
@@ -1225,34 +1414,72 @@ class _InlineLyricsPanel extends ConsumerWidget {
                 activeIdx = i;
               }
             }
+            _maybeScrollToLine(activeIdx);
 
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SourceBadge(
-                  label: 'Synced · ${result.source.displayName}',
-                  accentColor: MuseColors.secondary,
-                  compact: true,
-                ),
-                const SizedBox(height: MuseSpacing.md),
+                headerRow('Synced · ${result.source.displayName}'),
+                const SizedBox(height: MuseSpacing.sm),
                 Expanded(
                   child: ListView.builder(
+                    controller: _scrollController,
                     itemCount: result.syncedLines.length,
                     itemBuilder: (_, i) {
+                      final line = result.syncedLines[i];
                       final active = i == activeIdx;
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: MuseSpacing.xs,
-                        ),
-                        child: Text(
-                          result.syncedLines[i].text,
-                          style: textTheme.bodyLarge?.copyWith(
-                            color: active
-                                ? MuseColors.primaryLight
-                                : MuseColors.textSecondary,
-                            fontWeight: active
-                                ? FontWeight.w600
-                                : FontWeight.w400,
+                      final past = activeIdx >= 0 && i < activeIdx;
+                      final lineKey = _lineKeys.putIfAbsent(
+                        i,
+                        () => GlobalKey(),
+                      );
+                      return InkWell(
+                        key: lineKey,
+                        borderRadius: MuseSpacing.borderRadiusMd,
+                        onTap: () => ref
+                            .read(playerProvider.notifier)
+                            .seek(line.timestamp),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 220),
+                          margin: const EdgeInsets.symmetric(vertical: 3),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: MuseSpacing.sm,
+                            vertical: MuseSpacing.xs + 2,
+                          ),
+                          decoration: active
+                              ? BoxDecoration(
+                                  color: context.musePrimary.withValues(
+                                    alpha: 0.14,
+                                  ),
+                                  borderRadius: MuseSpacing.borderRadiusMd,
+                                  border: Border(
+                                    left: BorderSide(
+                                      color: context.musePrimary,
+                                      width: 3,
+                                    ),
+                                  ),
+                                )
+                              : null,
+                          child: Text(
+                            line.text,
+                            style:
+                                (widget.isFullscreen
+                                        ? textTheme.titleMedium
+                                        : textTheme.bodyLarge)
+                                    ?.copyWith(
+                                      fontSize: active
+                                          ? (widget.isFullscreen ? 21 : 17.5)
+                                          : (widget.isFullscreen ? 17 : 15),
+                                      height: 1.45,
+                                      color: active
+                                          ? context.musePrimaryLight
+                                          : past
+                                          ? MuseColors.textTertiary
+                                          : MuseColors.textSecondary,
+                                      fontWeight: active
+                                          ? FontWeight.w700
+                                          : FontWeight.w400,
+                                    ),
                           ),
                         ),
                       );
@@ -1266,12 +1493,8 @@ class _InlineLyricsPanel extends ConsumerWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              SourceBadge(
-                label: 'Lyrics · ${result.source.displayName}',
-                accentColor: MuseColors.secondary,
-                compact: true,
-              ),
-              const SizedBox(height: MuseSpacing.md),
+              headerRow('Lyrics · ${result.source.displayName}'),
+              const SizedBox(height: MuseSpacing.sm),
               Expanded(
                 child: SingleChildScrollView(
                   child: Text(

@@ -4,6 +4,7 @@ import 'package:shimmer/shimmer.dart';
 
 import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
+import '../../../core/theme/muse_theme.dart';
 import '../../../data/models/music_source.dart';
 import '../../../data/models/radio_station.dart';
 import '../../../shared/widgets/lyrics_sheet.dart';
@@ -163,22 +164,22 @@ class _RadioScreenState extends ConsumerState<RadioScreen> {
                               mode.icon,
                               size: 16,
                               color: mode == state.mode
-                                  ? MuseColors.primaryLight
+                                  ? context.musePrimaryLight
                                   : MuseColors.textSecondary,
                             ),
                             label: Text(mode.label),
                             selected: mode == state.mode,
                             onSelected: (_) => notifier.setMode(mode),
-                            selectedColor: MuseColors.primaryContainer,
+                            selectedColor: context.musePrimaryContainer,
                             backgroundColor: MuseColors.surfaceVariant,
                             side: BorderSide(
                               color: mode == state.mode
-                                  ? MuseColors.primary
+                                  ? context.musePrimary
                                   : MuseColors.borderSubtle,
                             ),
                             labelStyle: textTheme.labelMedium?.copyWith(
                               color: mode == state.mode
-                                  ? MuseColors.primaryLight
+                                  ? context.musePrimaryLight
                                   : MuseColors.textSecondary,
                             ),
                             showCheckmark: false,
@@ -267,11 +268,11 @@ class _RadioScreenState extends ConsumerState<RadioScreen> {
                                 );
                               }
                             },
-                            selectedColor: MuseColors.primaryContainer,
+                            selectedColor: context.musePrimaryContainer,
                             backgroundColor: MuseColors.surfaceVariant,
                             side: BorderSide(
                               color: selected
-                                  ? MuseColors.primary
+                                  ? context.musePrimary
                                   : MuseColors.borderSubtle,
                             ),
                             showCheckmark: false,

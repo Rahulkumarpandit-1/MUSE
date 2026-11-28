@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/muse_colors.dart';
 import '../../core/theme/muse_spacing.dart';
+import '../../core/theme/muse_theme.dart';
 import 'glass_container.dart';
 import 'muse_artwork.dart';
 import 'source_badge.dart';
@@ -131,7 +132,7 @@ class _MuseTrackTileState extends State<MuseTrackTile> {
                                 ? Icons.pause_rounded
                                 : Icons.play_arrow_rounded,
                             color: widget.isActive
-                                ? MuseColors.primary
+                                ? context.musePrimary
                                 : Colors.white,
                             size: 22,
                           ),
@@ -147,7 +148,7 @@ class _MuseTrackTileState extends State<MuseTrackTile> {
                           widget.title,
                           style: textTheme.titleSmall?.copyWith(
                             color: widget.isActive
-                                ? MuseColors.primaryLight
+                                ? context.musePrimaryLight
                                 : widget.isPlayable
                                 ? MuseColors.textPrimary
                                 : MuseColors.textSecondary,

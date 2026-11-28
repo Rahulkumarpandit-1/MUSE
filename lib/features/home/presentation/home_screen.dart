@@ -9,6 +9,7 @@ import '../../../core/config/app_config.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
+import '../../../core/theme/muse_theme.dart';
 import '../../../data/models/artist.dart';
 import '../../../data/models/music_source.dart';
 import '../../../data/models/track.dart';
@@ -1067,25 +1068,37 @@ class _PlaySomethingCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final primary = context.musePrimary;
+    final primaryLight = context.musePrimaryLight;
     return GlassContainer(
       borderRadius: MuseSpacing.borderRadiusLg,
-      blurSigma: 16,
-      fillAlpha: 0.48,
-      tintColor: Color.lerp(const Color(0xFF151620), MuseColors.primary, 0.06),
-      borderColor: MuseColors.primary.withValues(alpha: 0.24),
+      blurSigma: 18,
+      fillAlpha: 0.72,
+      tintColor: const Color(0xFF13141D),
+      borderColor: Colors.white.withValues(alpha: 0.14),
+      glowColor: primary,
+      glowBlur: 16,
       padding: const EdgeInsets.symmetric(
         horizontal: MuseSpacing.md,
-        vertical: MuseSpacing.sm + 2,
+        vertical: MuseSpacing.md - 2,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(
-                Icons.auto_awesome_rounded,
-                color: MuseColors.primaryLight,
-                size: 18,
+              Container(
+                width: 28,
+                height: 28,
+                decoration: BoxDecoration(
+                  gradient: context.musePrimaryGradient,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.auto_awesome_rounded,
+                  color: MuseColors.background,
+                  size: 15,
+                ),
               ),
               const SizedBox(width: MuseSpacing.sm),
               Expanded(
@@ -1100,11 +1113,11 @@ class _PlaySomethingCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: MuseSpacing.sm),
-              FilledButton.tonalIcon(
+              ElevatedButton.icon(
                 onPressed: onPlaySomething,
-                style: FilledButton.styleFrom(
-                  backgroundColor: MuseColors.primary.withValues(alpha: 0.18),
-                  foregroundColor: MuseColors.primaryLight,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primary,
+                  foregroundColor: MuseColors.background,
                   padding: const EdgeInsets.symmetric(
                     horizontal: MuseSpacing.md,
                     vertical: 6,
@@ -1117,7 +1130,7 @@ class _PlaySomethingCard extends StatelessWidget {
             ],
           ),
           if (interests.isNotEmpty) ...[
-            const SizedBox(height: MuseSpacing.sm),
+            const SizedBox(height: MuseSpacing.sm + 2),
             SizedBox(
               height: 32,
               child: ListView.separated(
@@ -1131,10 +1144,8 @@ class _PlaySomethingCard extends StatelessWidget {
                     visualDensity: VisualDensity.compact,
                     materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     padding: const EdgeInsets.symmetric(horizontal: 6),
-                    backgroundColor: MuseColors.surfaceVariant.withValues(
-                      alpha: 0.72,
-                    ),
-                    side: const BorderSide(color: MuseColors.borderSubtle),
+                    backgroundColor: const Color(0xFF1E202C),
+                    side: BorderSide(color: primary.withValues(alpha: 0.30)),
                     shape: const RoundedRectangleBorder(
                       borderRadius: MuseSpacing.borderRadiusRound,
                     ),
@@ -1143,7 +1154,7 @@ class _PlaySomethingCard extends StatelessWidget {
                           ? Icons.bolt_rounded
                           : Icons.explore_outlined,
                       size: 14,
-                      color: MuseColors.primaryLight,
+                      color: primaryLight,
                     ),
                     label: Text(
                       interest,
@@ -1384,14 +1395,14 @@ class _FilterChipBar extends StatelessWidget {
             label: Text(filter),
             selected: selected,
             onSelected: (_) => onSelect(filter),
-            selectedColor: MuseColors.primaryContainer,
+            selectedColor: context.musePrimaryContainer,
             backgroundColor: MuseColors.surfaceVariant,
             side: BorderSide(
-              color: selected ? MuseColors.primary : MuseColors.borderSubtle,
+              color: selected ? context.musePrimary : MuseColors.borderSubtle,
             ),
             labelStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
               color: selected
-                  ? MuseColors.primaryLight
+                  ? context.musePrimaryLight
                   : MuseColors.textSecondary,
               fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
             ),
@@ -1525,7 +1536,7 @@ class _QuickPickTileState extends State<_QuickPickTile> {
                         widget.entry.title,
                         style: textTheme.labelLarge?.copyWith(
                           color: widget.isActive
-                              ? MuseColors.primaryLight
+                              ? context.musePrimaryLight
                               : MuseColors.textPrimary,
                         ),
                         maxLines: 1,

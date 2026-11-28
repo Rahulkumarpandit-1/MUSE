@@ -142,11 +142,13 @@ class _ApiKeysDialogBodyState extends State<_ApiKeysDialogBody> {
                 controller: widget.youtubeController,
                 enabled: !widget.currentConfig.youtubeFromEnv,
                 obscureText: !_showYoutubeKey,
+                minLines: 1,
+                maxLines: 3,
                 decoration: InputDecoration(
-                  labelText: 'Music Data API v3 Key',
+                  labelText: 'Music Data API v3 Key(s)',
                   hintText: widget.currentConfig.youtubeFromEnv
                       ? 'Provided via --dart-define'
-                      : 'Paste AIza... key for full songs',
+                      : 'Paste AIza... key (or comma-separated backup keys)',
                   suffixIcon: IconButton(
                     onPressed: () =>
                         setState(() => _showYoutubeKey = !_showYoutubeKey),

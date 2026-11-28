@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/muse_colors.dart';
 import '../../core/theme/muse_spacing.dart';
+import '../../core/theme/muse_theme.dart';
 import '../../features/player/domain/playback_models.dart';
 import '../../features/player/presentation/player_controller.dart';
 import '../../features/player/presentation/queue_sheet.dart';
@@ -158,12 +159,12 @@ class _MobileMiniPlayer extends StatelessWidget {
                           ? notifier.togglePlayPause
                           : null,
                       icon: state.isLoadingOrBuffering
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 20,
                               height: 20,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: MuseColors.primary,
+                                color: context.musePrimary,
                               ),
                             )
                           : Icon(
@@ -172,7 +173,7 @@ class _MobileMiniPlayer extends StatelessWidget {
                                   : Icons.play_arrow_rounded,
                               size: 28,
                               color: item.isPlayable
-                                  ? MuseColors.primaryLight
+                                  ? context.musePrimaryLight
                                   : MuseColors.textDisabled,
                             ),
                       tooltip: state.isPlaying ? 'Pause' : 'Play',
@@ -360,7 +361,7 @@ class _DesktopPlayerBar extends StatelessWidget {
                           iconSize: 18,
                           visualDensity: VisualDensity.compact,
                           color: state.shuffleEnabled
-                              ? MuseColors.primary
+                              ? context.musePrimary
                               : MuseColors.textTertiary,
                           icon: const Icon(Icons.shuffle_rounded),
                           tooltip: 'Shuffle',
@@ -388,7 +389,7 @@ class _DesktopPlayerBar extends StatelessWidget {
                               height: 36,
                               decoration: BoxDecoration(
                                 gradient: item != null && item.isPlayable
-                                    ? MuseColors.primaryGradient
+                                    ? context.musePrimaryGradient
                                     : null,
                                 color: item != null && item.isPlayable
                                     ? null
@@ -397,7 +398,7 @@ class _DesktopPlayerBar extends StatelessWidget {
                                 boxShadow: item != null && item.isPlayable
                                     ? [
                                         BoxShadow(
-                                          color: MuseColors.primary.withValues(
+                                          color: context.musePrimary.withValues(
                                             alpha: 0.35,
                                           ),
                                           blurRadius: 12,

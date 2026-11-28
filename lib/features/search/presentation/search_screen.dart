@@ -7,6 +7,7 @@ import '../../../core/config/app_config.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
+import '../../../core/theme/muse_theme.dart';
 import '../../../data/models/album.dart';
 import '../../../data/models/artist.dart';
 import '../../../data/models/music_source.dart';
@@ -182,9 +183,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                         decoration: InputDecoration(
                           filled: false,
                           hintText: 'Songs, artists, albums, genres…',
-                          prefixIcon: const Icon(
+                          prefixIcon: Icon(
                             Icons.search_rounded,
-                            color: MuseColors.primaryLight,
+                            color: context.musePrimaryLight,
                           ),
                           suffixIcon: state.hasQuery
                               ? IconButton(
@@ -342,14 +343,14 @@ class _EntityFilterBar extends StatelessWidget {
             label: Text(type.label),
             selected: selected,
             onSelected: (_) => onSelectEntity(type),
-            selectedColor: MuseColors.primaryContainer,
+            selectedColor: context.musePrimaryContainer,
             backgroundColor: MuseColors.surfaceVariant,
             side: BorderSide(
-              color: selected ? MuseColors.primary : MuseColors.borderSubtle,
+              color: selected ? context.musePrimary : MuseColors.borderSubtle,
             ),
             labelStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
               color: selected
-                  ? MuseColors.primaryLight
+                  ? context.musePrimaryLight
                   : MuseColors.textSecondary,
             ),
             showCheckmark: false,

@@ -22,19 +22,43 @@ class YouTubeProvider implements SearchableMusicProvider {
   final MuseHttpClient httpClient;
   final String apiKey;
 
-  bool get isConfigured => apiKey.trim().isNotEmpty;
+  List<String> get _configuredKeys => apiKey
+      .split(RegExp(r'[\s,;]+'))
+      .map((k) => k.trim())
+      .where((k) => k.isNotEmpty)
+      .toList();
 
-  /// Returns true when [key] recently returned HTTP 429 / quotaExceeded.
-  static bool isKeyInCooldown(String key) {
-    final clean = key.trim();
-    if (clean.isEmpty) return false;
-    final until = _quotaCooldownByKey[clean];
-    if (until == null) return false;
-    if (DateTime.now().isAfter(until)) {
-      _quotaCooldownByKey.remove(clean);
-      return false;
+  bool get isConfigured => _configuredKeys.isNotEmpty;
+
+  String? get _activeKey {
+    for (final k in _configuredKeys) {
+      if (!isKeyInCooldown(k)) return k;
     }
-    return true;
+    return null;
+  }
+
+  /// Returns true when all configured keys recently returned HTTP 429 / quotaExceeded.
+  static bool isKeyInCooldown(String key) {
+    final keys = key
+        .split(RegExp(r'[\s,;]+'))
+        .map((k) => k.trim())
+        .where((k) => k.isNotEmpty)
+        .toList();
+    if (keys.isEmpty) return false;
+    final now = DateTime.now();
+    var allBlocked = true;
+    for (final clean in keys) {
+      final until = _quotaCooldownByKey[clean];
+      if (until == null) {
+        allBlocked = false;
+        continue;
+      }
+      if (now.isAfter(until)) {
+        _quotaCooldownByKey.remove(clean);
+        allBlocked = false;
+      }
+    }
+    return allBlocked;
   }
 
   /// Clears any active rate-limit cooldown for [key] (e.g. when user updates key).
@@ -42,12 +66,20 @@ class YouTubeProvider implements SearchableMusicProvider {
     if (key == null) {
       _quotaCooldownByKey.clear();
     } else {
-      _quotaCooldownByKey.remove(key.trim());
+      for (final clean in key.split(RegExp(r'[\s,;]+'))) {
+        final trimmed = clean.trim();
+        if (trimmed.isNotEmpty) {
+          _quotaCooldownByKey.remove(trimmed);
+        }
+      }
     }
   }
 
-  void _markRateLimited([Duration duration = const Duration(minutes: 20)]) {
-    final clean = apiKey.trim();
+  void _markKeyRateLimited(
+    String key, [
+    Duration duration = const Duration(minutes: 20),
+  ]) {
+    final clean = key.trim();
     if (clean.isNotEmpty) {
       _quotaCooldownByKey[clean] = DateTime.now().add(duration);
     }
@@ -94,39 +126,57 @@ class YouTubeProvider implements SearchableMusicProvider {
       allowLongMixes: includeMixes,
     );
 
-    final searchUri = Uri.https(_host, '/youtube/v3/search', {
-      'part': 'snippet',
-      'type': 'video',
-      'videoCategoryId': '10',
-      'videoEmbeddable': 'true',
-      'videoSyndicated': 'true',
-      'maxResults': limit,
-      'q': searchTerm,
-      'key': apiKey.trim(),
-    });
+    Map<String, dynamic>? json;
+    String? usedKey;
+    RateLimitFailure? lastRateLimit;
 
-    final Map<String, dynamic> json;
-    try {
-      json = await httpClient.getJsonMap(
-        searchUri,
-        providerName: displayName,
-        cacheTtl: _cacheTtl,
-      );
-    } on RateLimitFailure catch (e) {
-      _markRateLimited(e.retryAfter ?? const Duration(minutes: 20));
-      rethrow;
+    for (final candidateKey in _configuredKeys) {
+      if (isKeyInCooldown(candidateKey)) continue;
+      final searchUri = Uri.https(_host, '/youtube/v3/search', {
+        'part': 'snippet',
+        'type': 'video',
+        'videoCategoryId': '10',
+        'videoEmbeddable': 'true',
+        'videoSyndicated': 'true',
+        'maxResults': limit,
+        'q': searchTerm,
+        'key': candidateKey,
+      });
+
+      try {
+        final responseJson = await httpClient.getJsonMap(
+          searchUri,
+          providerName: displayName,
+          cacheTtl: _cacheTtl,
+        );
+        if (responseJson['error'] is Map<String, dynamic>) {
+          final err = responseJson['error'] as Map<String, dynamic>;
+          final msg =
+              (err['message'] as String?) ??
+              'YouTube Data API returned an error.';
+          if (msg.toLowerCase().contains('quota') ||
+              msg.toLowerCase().contains('rate limit')) {
+            _markKeyRateLimited(candidateKey);
+            lastRateLimit = RateLimitFailure(message: msg);
+            continue;
+          }
+          throw ProviderFailure(providerName: displayName, message: msg);
+        }
+        json = responseJson;
+        usedKey = candidateKey;
+        break;
+      } on RateLimitFailure catch (e) {
+        _markKeyRateLimited(
+          candidateKey,
+          e.retryAfter ?? const Duration(minutes: 20),
+        );
+        lastRateLimit = e;
+      }
     }
 
-    if (json['error'] is Map<String, dynamic>) {
-      final err = json['error'] as Map<String, dynamic>;
-      final msg =
-          (err['message'] as String?) ?? 'YouTube Data API returned an error.';
-      if (msg.toLowerCase().contains('quota') ||
-          msg.toLowerCase().contains('rate limit')) {
-        _markRateLimited();
-        throw RateLimitFailure(message: msg);
-      }
-      throw ProviderFailure(providerName: displayName, message: msg);
+    if (json == null) {
+      throw lastRateLimit ??
+          const RateLimitFailure(message: 'YouTube daily quota reached (429).');
     }
 
     final items = json['items'];
@@ -215,8 +265,8 @@ class YouTubeProvider implements SearchableMusicProvider {
     }
 
     // Best-effort lookup of video durations via `videos.list` (1 quota unit).
-    if (!skipDurationsLookup && videoIds.isNotEmpty) {
-      final durations = await _fetchDurations(videoIds);
+    if (!skipDurationsLookup && videoIds.isNotEmpty && usedKey != null) {
+      final durations = await _fetchDurations(videoIds, keyOverride: usedKey);
       for (int i = 0; i < rawTracks.length; i++) {
         final vid = rawTracks[i].sources.first.providerTrackId;
         final dur = durations[vid];
@@ -418,12 +468,17 @@ class YouTubeProvider implements SearchableMusicProvider {
     );
   }
 
-  Future<Map<String, Duration>> _fetchDurations(List<String> videoIds) async {
+  Future<Map<String, Duration>> _fetchDurations(
+    List<String> videoIds, {
+    String? keyOverride,
+  }) async {
+    final key = keyOverride ?? _activeKey;
+    if (key == null || key.isEmpty) return const {};
     try {
       final uri = Uri.https(_host, '/youtube/v3/videos', {
         'part': 'contentDetails',
         'id': videoIds.join(','),
-        'key': apiKey.trim(),
+        'key': key,
       });
       final json = await httpClient.getJsonMap(
         uri,

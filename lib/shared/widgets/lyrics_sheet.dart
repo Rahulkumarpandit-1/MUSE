@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/muse_colors.dart';
 import '../../core/theme/muse_spacing.dart';
+import '../../core/theme/muse_theme.dart';
 import '../../data/models/lyrics.dart';
+import '../../features/player/presentation/player_controller.dart';
 import '../state/app_providers.dart';
 import 'source_badge.dart';
 
@@ -179,6 +181,11 @@ class _MuseLyricsSheetBodyState extends ConsumerState<_MuseLyricsSheetBody> {
 
   Widget _buildOutcomeBody(BuildContext context, LyricsLookupOutcome outcome) {
     final textTheme = Theme.of(context).textTheme;
+    final currentPos = ref.watch(playerProvider.select((s) => s.position));
+    final currentItem = ref.watch(playerProvider.select((s) => s.currentItem));
+    final canSeekActiveTrack =
+        currentItem != null &&
+        currentItem.title.toLowerCase() == widget.query.title.toLowerCase();
 
     if (!outcome.found) {
       return ListView(
@@ -306,33 +313,80 @@ class _MuseLyricsSheetBodyState extends ConsumerState<_MuseLyricsSheetBody> {
                       const SizedBox(height: MuseSpacing.sm),
                   itemBuilder: (_, i) {
                     final line = result.syncedLines[i];
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: MuseSpacing.sm,
-                            vertical: 2,
-                          ),
-                          decoration: const BoxDecoration(
-                            color: MuseColors.surfaceVariant,
-                            borderRadius: MuseSpacing.borderRadiusSm,
-                          ),
-                          child: Text(
-                            _formatTimestamp(line.timestamp),
-                            style: textTheme.labelSmall?.copyWith(
-                              color: MuseColors.primaryLight,
+                    final nextTs = i + 1 < result.syncedLines.length
+                        ? result.syncedLines[i + 1].timestamp
+                        : null;
+                    final isCurrentLine =
+                        canSeekActiveTrack &&
+                        line.timestamp <= currentPos &&
+                        (nextTs == null || currentPos < nextTs);
+                    return InkWell(
+                      borderRadius: MuseSpacing.borderRadiusMd,
+                      onTap: canSeekActiveTrack
+                          ? () => ref
+                                .read(playerProvider.notifier)
+                                .seek(line.timestamp)
+                          : null,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: MuseSpacing.sm,
+                          vertical: MuseSpacing.xs + 2,
+                        ),
+                        decoration: isCurrentLine
+                            ? BoxDecoration(
+                                color: context.musePrimary.withValues(
+                                  alpha: 0.14,
+                                ),
+                                borderRadius: MuseSpacing.borderRadiusMd,
+                              )
+                            : null,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: MuseSpacing.sm,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isCurrentLine
+                                    ? context.musePrimary.withValues(
+                                        alpha: 0.24,
+                                      )
+                                    : MuseColors.surfaceVariant,
+                                borderRadius: MuseSpacing.borderRadiusSm,
+                              ),
+                              child: Text(
+                                _formatTimestamp(line.timestamp),
+                                style: textTheme.labelSmall?.copyWith(
+                                  color: isCurrentLine
+                                      ? context.musePrimaryLight
+                                      : context.musePrimary,
+                                  fontWeight: isCurrentLine
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
                             ),
-                          ),
+                            const SizedBox(width: MuseSpacing.md),
+                            Expanded(
+                              child: Text(
+                                line.text,
+                                style: textTheme.bodyLarge?.copyWith(
+                                  height: 1.55,
+                                  color: isCurrentLine
+                                      ? MuseColors.textPrimary
+                                      : MuseColors.textSecondary,
+                                  fontWeight: isCurrentLine
+                                      ? FontWeight.w700
+                                      : FontWeight.w400,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: MuseSpacing.md),
-                        Expanded(
-                          child: Text(
-                            line.text,
-                            style: textTheme.bodyLarge?.copyWith(height: 1.55),
-                          ),
-                        ),
-                      ],
+                      ),
                     );
                   },
                 )

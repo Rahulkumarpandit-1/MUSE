@@ -7,7 +7,6 @@ import '../../../core/config/app_config.dart';
 import '../../../core/storage/search_history_store.dart';
 import '../../../data/models/music_source.dart';
 import '../../../data/models/search_models.dart';
-import '../../../data/providers/audius_provider.dart';
 import '../../../data/providers/local_music_provider.dart';
 import '../../../data/providers/music_provider.dart';
 import '../../../data/providers/radio_browser_provider.dart';
@@ -22,8 +21,8 @@ final searchHistoryStoreProvider = Provider<SearchHistoryStore>((ref) {
 
 /// Active searchable providers registered in MUSE's unified Search.
 ///
-/// Focuses strictly on full-length Songs (via user API key), live Radio Browser
-/// stations, and Personal Local audio files.
+/// Focuses strictly on original full-length Songs (via user API key), live
+/// Radio Browser stations, and Personal Local audio files.
 final searchableProvidersProvider = Provider<List<SearchableMusicProvider>>((
   ref,
 ) {
@@ -34,7 +33,6 @@ final searchableProvidersProvider = Provider<List<SearchableMusicProvider>>((
   return [
     if (config.hasYoutubeKey)
       YouTubeProvider(httpClient: httpClient, apiKey: config.youtubeApiKey),
-    AudiusProvider(httpClient: httpClient),
     RadioBrowserProvider(httpClient: httpClient),
     LocalMusicProvider(store: localStore),
   ];

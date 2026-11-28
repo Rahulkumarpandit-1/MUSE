@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
+import '../../../core/theme/muse_theme.dart';
 import '../../../data/models/album.dart';
 import '../../../data/models/artist.dart';
 import '../../../data/models/music_source.dart';
@@ -57,6 +58,24 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
     _loadDiscography();
   }
 
+  String _cleanPrimaryArtistName(String raw) {
+    var clean = raw.trim();
+    clean = clean
+        .split(
+          RegExp(
+            r'\s+(?:ft\.?|feat\.?|featuring|with|vs\.?)\s+',
+            caseSensitive: false,
+          ),
+        )
+        .first
+        .split(',')
+        .first
+        .split(' & ')
+        .first
+        .trim();
+    return clean.isNotEmpty ? clean : raw.trim();
+  }
+
   Future<void> _loadDiscography() async {
     setState(() {
       _loading = true;
@@ -67,10 +86,11 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
     final config = ref.read(museConfigProvider).value ?? const MuseConfig();
     final itunes = ITunesProvider(httpClient: httpClient);
     final deezer = DeezerProvider(httpClient: httpClient);
+    final lookupArtist = _cleanPrimaryArtistName(widget.artist.name);
 
     try {
       final itunesFuture = itunes.fetchArtistDiscography(
-        widget.artist.name,
+        lookupArtist,
         providerArtistId: widget.artist.providerType == MusicProviderType.itunes
             ? widget.artist.providerArtistId
             : null,
@@ -81,13 +101,15 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
           ? deezer.fetchArtistDiscography(widget.artist.providerArtistId)
           : Future.value((tracks: const <Track>[], albums: const <Album>[]));
 
-      final ytFuture = config.hasYoutubeKey
+      final ytFuture =
+          config.hasYoutubeKey &&
+              !YouTubeProvider.isKeyInCooldown(config.youtubeApiKey)
           ? YouTubeProvider(
               httpClient: httpClient,
               apiKey: config.youtubeApiKey,
             ).search(
               SearchQuery(
-                text: '${widget.artist.name} songs',
+                text: '$lookupArtist songs',
                 entityType: SearchEntityType.tracks,
                 limitPerProvider: 12,
               ),
@@ -111,6 +133,15 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
       final dzRes = results[1] as ({List<Track> tracks, List<Album> albums});
       final ytOutcome = results[2] as ProviderSearchOutcome?;
 
+      // If strict artist lookup returned nothing, fall back to track search
+      // for original singles by that artist.
+      var itunesSongs = itRes.songs;
+      if (itunesSongs.isEmpty) {
+        itunesSongs = await itunes
+            .searchTracks(lookupArtist, limit: 15)
+            .catchError((_) => const <Track>[]);
+      }
+
       // Merge songs cleanly keeping playable/YouTube sources preferred.
       final mergedSongs = <String, Track>{};
       void mergeList(Iterable<Track> items) {
@@ -123,7 +154,7 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
 
       if (ytOutcome != null) mergeList(ytOutcome.tracks);
       mergeList(dzRes.tracks);
-      mergeList(itRes.songs);
+      mergeList(itunesSongs);
 
       final mergedAlbums = <String, Album>{};
       for (final a in [...itRes.albums, ...dzRes.albums]) {
@@ -355,7 +386,7 @@ class _ArtistProfileScreenState extends ConsumerState<ArtistProfileScreen> {
                                       Text(
                                         '${_albums.length} Album(s) · ${_topSongs.length} Song(s)',
                                         style: textTheme.labelSmall?.copyWith(
-                                          color: MuseColors.primaryLight,
+                                          color: context.musePrimaryLight,
                                         ),
                                       ),
                                     ],

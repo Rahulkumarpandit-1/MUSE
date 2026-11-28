@@ -13,7 +13,6 @@ import '../../../data/models/music_source.dart';
 import '../../../data/models/radio_station.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
-import '../../../data/providers/audius_provider.dart';
 import '../../../data/providers/itunes_provider.dart';
 import '../../../data/providers/radio_browser_provider.dart';
 import '../../../data/providers/youtube_provider.dart';
@@ -54,25 +53,18 @@ final globalTopSongsProvider =
       return (topSongs: rotate(results[0]), electroSongs: rotate(results[1]));
     });
 
-/// Keyless dedicated Electro & Synth direct-audio feed combining Audius
-/// Electronic trending (full-length instant MP3 streams) + iTunes Dance charts.
+/// Keyless dedicated Electro & Dance original-single feed from official charts.
 final electroFeedProvider = FutureProvider<List<Track>>((ref) async {
   if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
     return const <Track>[];
   }
   final http = ref.read(museHttpClientProvider);
-  final audius = AudiusProvider(httpClient: http);
   final itunes = ITunesProvider(httpClient: http);
-  final results = await Future.wait([
-    audius
-        .fetchTrendingTracks(genre: 'Electronic', limit: 14)
-        .catchError((_) => const <Track>[]),
-    itunes
-        .fetchRssTopSongs(genreId: 17, limit: 12)
-        .catchError((_) => const <Track>[]),
-  ]);
+  final tracks = await itunes
+      .fetchRssTopSongs(genreId: 17, limit: 24)
+      .catchError((_) => const <Track>[]);
   final byKey = <String, Track>{};
-  for (final t in [...results[0], ...results[1]]) {
+  for (final t in tracks) {
     byKey.putIfAbsent(t.canonicalKey, () => t);
   }
   return byKey.values.toList();

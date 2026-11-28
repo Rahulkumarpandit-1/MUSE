@@ -958,6 +958,50 @@ void main() {
         expect(YouTubeProvider.isKeyInCooldown('quota_key'), isFalse);
       },
     );
+
+    test(
+      'fails over seamlessly to backup comma-separated YouTube API key when first key hits 429',
+      () async {
+        YouTubeProvider.clearCooldown('key1, key2');
+        final keysTried = <String>[];
+        final mockClient = MockClient((request) async {
+          final usedKey = request.url.queryParameters['key'] ?? '';
+          keysTried.add(usedKey);
+          if (usedKey == 'key1') {
+            return http.Response('{"error":{"message":"quotaExceeded"}}', 429);
+          }
+          if (request.url.path.endsWith('/search')) {
+            return http.Response(
+              jsonEncode({
+                'items': [
+                  {
+                    'id': {'videoId': 'v_backup'},
+                    'snippet': {
+                      'title': 'The Weeknd - Blinding Lights (Official Audio)',
+                      'channelTitle': 'The Weeknd - Topic',
+                      'channelId': 'ch_w',
+                    },
+                  },
+                ],
+              }),
+              200,
+            );
+          }
+          return http.Response('{"items":[]}', 200);
+        });
+
+        final yt = YouTubeProvider(
+          httpClient: MuseHttpClient(client: mockClient),
+          apiKey: 'key1, key2',
+        );
+
+        final out = await yt.search(const SearchQuery(text: 'The Weeknd'));
+        expect(keysTried, containsAll(['key1', 'key2']));
+        expect(out.tracks.map((t) => t.id), ['yt_vid_v_backup']);
+        expect(YouTubeProvider.isKeyInCooldown('key1'), isTrue);
+        expect(YouTubeProvider.isKeyInCooldown('key1, key2'), isFalse);
+      },
+    );
   });
 
   group('ITunesProvider', () {

@@ -71,6 +71,20 @@ enum MuseAccentPalette {
   }
 }
 
+/// Convenient dynamic accent accessors tied to the active [MuseTheme] palette.
+extension MuseThemeContextX on BuildContext {
+  ColorScheme get _cs => Theme.of(this).colorScheme;
+  Color get musePrimary => _cs.primary;
+  Color get musePrimaryLight => _cs.onPrimaryContainer;
+  Color get musePrimaryContainer => _cs.primaryContainer;
+  Color get museSecondary => _cs.secondary;
+  LinearGradient get musePrimaryGradient => LinearGradient(
+    colors: [_cs.primary, _cs.onPrimaryContainer],
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+  );
+}
+
 /// Assembles the full Material 3 [ThemeData] for MUSE.
 ///
 /// We override only what matters and let M3 defaults handle the rest,

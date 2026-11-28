@@ -1,9 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../data/models/music_source.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
-import '../../../data/providers/audius_provider.dart';
 import '../../../data/providers/itunes_provider.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../home/presentation/home_controller.dart';
@@ -21,8 +19,8 @@ final localRecommendationEngineProvider = Provider<LocalRecommendationEngine>((
   return const LocalRecommendationEngine();
 });
 
-/// Fetches additional tracks for the listener's heavy-rotation singer at 0
-/// YouTube API quota cost so their auto-created playlist keeps expanding.
+/// Fetches additional original artist tracks at 0 YouTube API quota cost so
+/// the listener's heavy-rotation singer playlist keeps expanding.
 final topArtistDiscoveryProvider = FutureProvider.family<List<Track>, String>((
   ref,
   artistName,
@@ -33,37 +31,15 @@ final topArtistDiscoveryProvider = FutureProvider.family<List<Track>, String>((
   }
   final http = ref.read(museHttpClientProvider);
   try {
-    final audius = AudiusProvider(httpClient: http);
     final itunes = ITunesProvider(httpClient: http);
-    final results = await Future.wait([
-      audius
-          .search(
-            SearchQuery(
-              text: clean,
-              entityType: SearchEntityType.tracks,
-              limitPerProvider: 6,
-            ),
-          )
-          .catchError(
-            (_) => const ProviderSearchOutcome(
-              providerType: MusicProviderType.audius,
-            ),
-          ),
-      itunes
-          .search(
-            SearchQuery(
-              text: clean,
-              entityType: SearchEntityType.tracks,
-              limitPerProvider: 8,
-            ),
-          )
-          .catchError(
-            (_) => const ProviderSearchOutcome(
-              providerType: MusicProviderType.itunes,
-            ),
-          ),
-    ]);
-    return [...results[0].tracks, ...results[1].tracks];
+    final out = await itunes.search(
+      SearchQuery(
+        text: clean,
+        entityType: SearchEntityType.tracks,
+        limitPerProvider: 12,
+      ),
+    );
+    return out.tracks;
   } catch (_) {
     return const <Track>[];
   }
