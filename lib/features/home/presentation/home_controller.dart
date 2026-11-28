@@ -127,7 +127,7 @@ class HomeDiscoveryState {
 /// official songs and deriving popular artists & releases from those results.
 class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
   static const String _cachePrefix = 'muse_home_cache_v2_';
-  static const Duration _diskCacheTtl = Duration(minutes: 45);
+  static const Duration _diskCacheTtl = Duration(hours: 6);
 
   bool _disposed = false;
   int _seq = 0;
@@ -141,8 +141,11 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
     ref.listen<AsyncValue<MuseConfig>>(museConfigProvider, (prev, next) {
       final prevKey = prev?.value?.youtubeApiKey ?? '';
       final nextKey = next.value?.youtubeApiKey ?? '';
-      if (prevKey != nextKey && ref.read(homeAutoLoadProvider)) {
-        loadForFilter('All', forceRefresh: true);
+      if (prevKey != nextKey) {
+        YouTubeProvider.clearCooldown(nextKey);
+        if (ref.read(homeAutoLoadProvider)) {
+          loadForFilter('All', forceRefresh: true);
+        }
       }
     });
 
@@ -283,6 +286,15 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
       liveAlbums: releases,
       youtubeWarning: warning,
     );
+    if (warning != null &&
+        nextState.liveTracks.isEmpty &&
+        ref.read(homeAutoLoadProvider)) {
+      final stale = await _readCachedHome(filter, ignoreExpiry: true);
+      if (stale != null && !_disposed && requestId == _seq) {
+        state = stale.copyWith(youtubeWarning: warning);
+        return;
+      }
+    }
     state = nextState;
 
     if (warning == null &&
@@ -361,15 +373,19 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
     ];
   }
 
-  Future<HomeDiscoveryState?> _readCachedHome(String filter) async {
+  Future<HomeDiscoveryState?> _readCachedHome(
+    String filter, {
+    bool ignoreExpiry = false,
+  }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString('$_cachePrefix${filter.toLowerCase()}');
       if (raw == null || raw.isEmpty) return null;
       final map = jsonDecode(raw) as Map<String, dynamic>;
       final savedAtMs = (map['savedAt'] as int?) ?? 0;
-      if (DateTime.now().millisecondsSinceEpoch - savedAtMs >
-          _diskCacheTtl.inMilliseconds) {
+      if (!ignoreExpiry &&
+          DateTime.now().millisecondsSinceEpoch - savedAtMs >
+              _diskCacheTtl.inMilliseconds) {
         return null;
       }
       final tracksJson = (map['tracks'] as List?) ?? const [];

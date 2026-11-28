@@ -5,16 +5,20 @@ import '../../../core/config/app_config.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/muse_colors.dart';
 import '../../../core/theme/muse_spacing.dart';
+import '../../../core/theme/muse_theme.dart';
+import '../../../data/providers/youtube_provider.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../../shared/widgets/glass_container.dart';
 import '../../../shared/widgets/muse_logo.dart';
 import '../../../shared/widgets/source_badge.dart';
+import '../../downloads/presentation/download_controller.dart';
 import '../../sync/presentation/sync_controller.dart';
 import '../../sync/presentation/sync_dialog.dart';
 import 'api_keys_dialog.dart';
+import 'settings_controller.dart';
 
-/// Settings screen showing music sources, cloud sync, library backup, and
-/// app preferences without technical clutter.
+/// Settings screen for appearance themes, API keys, playback preferences,
+/// cache controls, cloud sync, and local backups.
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
@@ -26,9 +30,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final colorScheme = Theme.of(context).colorScheme;
     final config = ref.watch(museConfigProvider).value ?? const MuseConfig();
+    final prefs = ref.watch(settingsPreferencesProvider);
+    final prefsNotifier = ref.read(settingsPreferencesProvider.notifier);
     final localCount = ref.watch(localLibraryProvider).value?.length ?? 0;
+    final downloadCount = ref.watch(downloadControllerProvider).records.length;
     final syncState = ref.watch(syncControllerProvider);
+    final inCooldown =
+        config.hasYoutubeKey &&
+        YouTubeProvider.isKeyInCooldown(config.youtubeApiKey);
+    final isUsingBundledKey =
+        config.youtubeApiKey.trim() == MuseConfig.bundledYoutubeApiKey;
 
     return Scaffold(
       backgroundColor: MuseColors.background,
@@ -41,41 +54,108 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           padding: const EdgeInsets.all(MuseSpacing.lg),
           children: [
             _SettingsGroup(
-              title: 'Active Music Sources',
+              title: 'Theme & Appearance',
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(MuseSpacing.md + 2),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Accent Palette', style: textTheme.titleSmall),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Personalize highlights, controls, and glow accents across the app',
+                        style: textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: MuseSpacing.md),
+                      Wrap(
+                        spacing: MuseSpacing.sm,
+                        runSpacing: MuseSpacing.sm,
+                        children: [
+                          for (final palette in MuseAccentPalette.values)
+                            _ThemePaletteChip(
+                              palette: palette,
+                              selected: prefs.accentPalette == palette,
+                              onTap: () =>
+                                  prefsNotifier.setAccentPalette(palette),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: MuseSpacing.xl),
+            _SettingsGroup(
+              title: 'Music & Audio',
               children: [
                 _SettingsRow(
                   icon: Icons.music_note_rounded,
-                  title: 'Full-Length Song Engine',
-                  subtitle: 'Configure your personal API key for full songs',
-                  badgeLabel: config.hasYoutubeKey ? 'Connected' : 'Add Key',
-                  badgeColor: config.hasYoutubeKey
+                  title: 'Song Stream API Key',
+                  subtitle: inCooldown
+                      ? 'Rate limit cooldown — replace key or wait for daily reset'
+                      : isUsingBundledKey
+                      ? 'Built-in key configured — tap to replace with your own'
+                      : 'Custom personal key configured on this device',
+                  badgeLabel: inCooldown
+                      ? 'Cooldown'
+                      : config.hasYoutubeKey
+                      ? 'Configured'
+                      : 'Add Key',
+                  badgeColor: inCooldown
+                      ? MuseColors.warning
+                      : config.hasYoutubeKey
                       ? MuseColors.success
                       : MuseColors.warning,
-                  onTap: () => showApiKeysDialog(context, ref),
+                  onTap: () async {
+                    await showApiKeysDialog(context, ref);
+                    YouTubeProvider.clearCooldown();
+                    if (mounted) setState(() {});
+                  },
                 ),
-                const _SettingsRow(
-                  icon: Icons.radio_rounded,
-                  title: 'Singer Mixes & Live Stations',
-                  subtitle: 'Curated singer mixes, charts & broadcast feeds',
-                  badgeLabel: 'Ready',
-                  badgeColor: MuseColors.success,
-                ),
+                if (inCooldown)
+                  _SettingsRow(
+                    icon: Icons.refresh_rounded,
+                    title: 'Retry API Key Now',
+                    subtitle: 'Clear the temporary rate-limit cooldown',
+                    badgeLabel: 'Retry',
+                    badgeColor: colorScheme.primary,
+                    onTap: () {
+                      YouTubeProvider.clearCooldown(config.youtubeApiKey);
+                      setState(() {});
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          const SnackBar(
+                            content: Text('API cooldown cleared.'),
+                          ),
+                        );
+                    },
+                  ),
                 _SettingsRow(
                   icon: Icons.folder_open_rounded,
                   title: 'Local Music Library',
                   subtitle:
-                      'Play MP3, FLAC, M4A & OGG files stored on this device',
+                      'Import MP3, FLAC, M4A & OGG files stored on this device',
                   badgeLabel: '$localCount track(s)',
-                  badgeColor: MuseColors.primary,
+                  badgeColor: colorScheme.primary,
                   onTap: () => ref
                       .read(localLibraryProvider.notifier)
                       .importAudioFiles(),
                 ),
                 _SettingsRow(
+                  icon: Icons.download_for_offline_outlined,
+                  title: 'Offline Downloads',
+                  subtitle: 'Saved tracks ready to play without internet',
+                  badgeLabel: '$downloadCount saved',
+                  badgeColor: MuseColors.secondary,
+                ),
+                _SettingsRow(
                   icon: Icons.eco_outlined,
                   title: 'Indie & Creative Commons',
                   subtitle: 'Optional Archive ID for independent artists',
-                  badgeLabel: config.hasJamendoKey ? 'Connected' : 'Optional',
+                  badgeLabel: config.hasJamendoKey ? 'Configured' : 'Optional',
                   badgeColor: config.hasJamendoKey
                       ? MuseColors.success
                       : MuseColors.textSecondary,
@@ -87,48 +167,140 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             Align(
               alignment: Alignment.centerLeft,
               child: OutlinedButton.icon(
-                onPressed: () => showApiKeysDialog(context, ref),
+                onPressed: () async {
+                  await showApiKeysDialog(context, ref);
+                  YouTubeProvider.clearCooldown();
+                  if (mounted) setState(() {});
+                },
                 icon: const Icon(Icons.key_rounded, size: 18),
-                label: const Text('Manage Stream API Keys'),
+                label: const Text('Replace or Edit API Keys'),
               ),
             ),
             const SizedBox(height: MuseSpacing.xl),
             _SettingsGroup(
-              title: 'Features & Library',
+              title: 'Playback & Storage',
               children: [
-                const _SettingsRow(
-                  icon: Icons.lyrics_outlined,
-                  title: 'Synced Lyrics',
-                  subtitle: 'Word-for-word synced & plain lyrics lookup',
-                  badgeLabel: 'Enabled',
+                SwitchListTile.adaptive(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: MuseSpacing.md + 2,
+                    vertical: 2,
+                  ),
+                  secondary: Icon(
+                    Icons.auto_awesome_rounded,
+                    color: colorScheme.primary,
+                  ),
+                  title: Text(
+                    'Auto-Play Similar Songs',
+                    style: textTheme.titleSmall,
+                  ),
+                  subtitle: Text(
+                    'Continue adding matching songs when a queue finishes',
+                    style: textTheme.bodySmall,
+                  ),
+                  value: prefs.autoPlaySimilar,
+                  onChanged: prefsNotifier.setAutoPlaySimilar,
+                ),
+                SwitchListTile.adaptive(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: MuseSpacing.md + 2,
+                    vertical: 2,
+                  ),
+                  secondary: Icon(
+                    Icons.open_in_full_rounded,
+                    color: colorScheme.primary,
+                  ),
+                  title: Text(
+                    'Open Now Playing Automatically',
+                    style: textTheme.titleSmall,
+                  ),
+                  subtitle: Text(
+                    'Expand the full screen player when starting a song',
+                    style: textTheme.bodySmall,
+                  ),
+                  value: prefs.openPlayerOnPlay,
+                  onChanged: prefsNotifier.setOpenPlayerOnPlay,
+                ),
+                Padding(
+                  padding: const EdgeInsets.all(MuseSpacing.md + 2),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.bedtime_outlined,
+                            color: colorScheme.primary,
+                            size: 20,
+                          ),
+                          const SizedBox(width: MuseSpacing.md),
+                          Expanded(
+                            child: Text(
+                              'Sleep Timer',
+                              style: textTheme.titleSmall,
+                            ),
+                          ),
+                          if (prefs.sleepTimerMinutes != null)
+                            SourceBadge(
+                              label: '${prefs.sleepTimerMinutes}m set',
+                              accentColor: colorScheme.primary,
+                              compact: true,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: MuseSpacing.sm),
+                      Wrap(
+                        spacing: MuseSpacing.sm,
+                        runSpacing: MuseSpacing.xs,
+                        children: [
+                          for (final mins in const [null, 15, 30, 60])
+                            ChoiceChip(
+                              label: Text(mins == null ? 'Off' : '$mins min'),
+                              selected: prefs.sleepTimerMinutes == mins,
+                              onSelected: (_) =>
+                                  prefsNotifier.setSleepTimer(mins),
+                              showCheckmark: false,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                _SettingsRow(
+                  icon: Icons.cleaning_services_outlined,
+                  title: 'Clear Song & Image Cache',
+                  subtitle: 'Free cached home discovery & cover thumbnails',
+                  badgeLabel: 'Clear',
                   badgeColor: MuseColors.secondary,
+                  onTap: () async {
+                    await prefsNotifier.clearCaches();
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Discovery and artwork caches cleared.',
+                          ),
+                        ),
+                      );
+                  },
                 ),
-                const _SettingsRow(
-                  icon: Icons.auto_awesome_outlined,
-                  title: 'Personalized Recommendations',
-                  subtitle:
-                      'Custom mixes tuned from your likes, artists & Electro taste',
-                  badgeLabel: 'Enabled',
-                  badgeColor: MuseColors.success,
-                ),
-                const _SettingsRow(
-                  icon: Icons.download_for_offline_outlined,
-                  title: 'Offline Downloads',
-                  subtitle:
-                      'Save downloadable songs locally for offline listening',
-                  badgeLabel: 'Enabled',
-                  badgeColor: MuseColors.secondary,
-                ),
+              ],
+            ),
+            const SizedBox(height: MuseSpacing.xl),
+            _SettingsGroup(
+              title: 'Sync & Library Backup',
+              children: [
                 _SettingsRow(
                   icon: Icons.cloud_sync_outlined,
                   title: 'Cloud Sync & Backup',
                   subtitle: syncState.isAuthenticated
-                      ? 'Connected · ${syncState.email ?? "Synced account"}'
+                      ? 'Signed in · ${syncState.email ?? "Synced account"}'
                       : config.hasSupabaseConfig
                       ? 'Configured — tap to sign in and sync'
                       : 'Back up playlists & favorites across Android & Windows',
                   badgeLabel: syncState.isAuthenticated
-                      ? 'Connected'
+                      ? 'Synced'
                       : config.hasSupabaseConfig
                       ? 'Sign In'
                       : 'Setup',
@@ -139,12 +311,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       : MuseColors.tertiary,
                   onTap: () => showSyncDialog(context, ref),
                 ),
-              ],
-            ),
-            const SizedBox(height: MuseSpacing.xl),
-            _SettingsGroup(
-              title: 'Library Backup',
-              children: [
                 _SettingsRow(
                   icon: Icons.file_download_outlined,
                   title: 'Export Library Backup',
@@ -221,6 +387,72 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ],
             ),
             const SizedBox(height: MuseSpacing.huge),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ThemePaletteChip extends StatelessWidget {
+  const _ThemePaletteChip({
+    required this.palette,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final MuseAccentPalette palette;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: MuseSpacing.borderRadiusRound,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(
+          horizontal: MuseSpacing.md,
+          vertical: MuseSpacing.sm,
+        ),
+        decoration: BoxDecoration(
+          color: selected
+              ? palette.primary.withValues(alpha: 0.18)
+              : MuseColors.surfaceVariant,
+          borderRadius: MuseSpacing.borderRadiusRound,
+          border: Border.all(
+            color: selected ? palette.primary : MuseColors.borderSubtle,
+            width: selected ? 1.4 : 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 14,
+              height: 14,
+              decoration: BoxDecoration(
+                color: palette.primary,
+                shape: BoxShape.circle,
+              ),
+              child: selected
+                  ? const Icon(
+                      Icons.check_rounded,
+                      size: 10,
+                      color: MuseColors.background,
+                    )
+                  : null,
+            ),
+            const SizedBox(width: MuseSpacing.xs + 2),
+            Text(
+              palette.label,
+              style: textTheme.labelMedium?.copyWith(
+                color: selected ? palette.primaryLight : MuseColors.textPrimary,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+              ),
+            ),
           ],
         ),
       ),

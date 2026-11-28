@@ -31,6 +31,7 @@ import '../../player/presentation/player_controller.dart';
 import '../../playlists/presentation/playlist_dialogs.dart';
 import '../../recommendations/recommendations.dart';
 import '../../settings/presentation/api_keys_dialog.dart';
+import '../../settings/presentation/settings_controller.dart';
 import '../data/mock_home_data.dart';
 import 'home_controller.dart';
 import 'home_providers.dart';
@@ -125,9 +126,9 @@ class HomeScreen extends ConsumerWidget {
         queue.insert(0, item);
       }
       await playerNotifier.playItem(item, queue: queue);
-      if (context.mounted &&
-          !isTestEnv &&
-          (ref.read(playerProvider).currentItem?.isYouTube ?? false)) {
+      final openOnPlay = ref.read(settingsPreferencesProvider).openPlayerOnPlay;
+      final isYt = ref.read(playerProvider).currentItem?.isYouTube ?? false;
+      if (context.mounted && !isTestEnv && (isYt || openOnPlay)) {
         context.push(RoutePaths.nowPlaying);
       }
     }
@@ -379,9 +380,22 @@ class HomeScreen extends ConsumerWidget {
         ..showSnackBar(SnackBar(content: Text('Selected "${item.title}"')));
     }
 
-    final quickPickEntries = playableLiveTracks.isNotEmpty
-        ? playableLiveTracks
-              .take(6)
+    final topPickPool = <Track>[];
+    final seenPickKeys = <String>{};
+    for (final t in [
+      ...playableLiveTracks,
+      ...recommendations.rankedTracks.map((r) => r.track),
+      ...chartTopSongs,
+      ...chartElectroSongs,
+    ]) {
+      if (t.isPlayable && seenPickKeys.add(t.canonicalKey)) {
+        topPickPool.add(t);
+        if (topPickPool.length >= 15) break;
+      }
+    }
+
+    final quickPickEntries = topPickPool.isNotEmpty
+        ? topPickPool
               .map(
                 (t) => _QuickPickEntry(
                   id: t.id,
@@ -390,26 +404,39 @@ class HomeScreen extends ConsumerWidget {
                   accentColor: MuseColors.primary,
                   imageUrl: t.artworkUrl,
                   fallbackIcon: Icons.music_note_rounded,
-                  onTap: () => playRealTrack(t),
+                  onTap: () => playRealTrack(t, customQueue: topPickPool),
                 ),
               )
               .toList()
-        : MockHomeCatalog.quickPicks
-              .map(
-                (item) => _QuickPickEntry(
-                  id: item.linkedTrackId ?? item.id,
-                  title: item.title,
-                  subtitle: item.subtitle,
-                  accentColor: item.coverColor,
-                  imageUrl: artworkForGenre(
-                    item.genre,
-                    MockHomeCatalog.quickPicks.indexOf(item),
-                  ),
-                  fallbackIcon: item.coverIcon,
-                  onTap: () => handleCollectionTap(item),
+        : [
+            for (final item in MockHomeCatalog.quickPicks)
+              _QuickPickEntry(
+                id: item.linkedTrackId ?? item.id,
+                title: item.title,
+                subtitle: item.subtitle,
+                accentColor: item.coverColor,
+                imageUrl: artworkForGenre(
+                  item.genre,
+                  MockHomeCatalog.quickPicks.indexOf(item),
                 ),
-              )
-              .toList();
+                fallbackIcon: item.coverIcon,
+                onTap: () => handleCollectionTap(item),
+              ),
+            for (final track in filteredTracks.where(
+              (t) => !MockHomeCatalog.quickPicks.any(
+                (q) => q.linkedTrackId == t.id,
+              ),
+            ))
+              _QuickPickEntry(
+                id: track.id,
+                title: track.title,
+                subtitle: track.artist,
+                accentColor: track.coverColor,
+                imageUrl: artworkForGenre(track.genre, 1),
+                fallbackIcon: Icons.music_note_rounded,
+                onTap: () => handleTrackTap(track),
+              ),
+          ];
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -1415,26 +1442,30 @@ class _QuickPicksGrid extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Keep 2 columns on smartphones (never 1-column long horizontal strips).
-    final crossAxisCount = availableWidth >= 900 ? 3 : 2;
+    // Horizontal sliding 3-row quick-pick grid so 15+ songs can be swiped smoothly.
+    final cardWidth = availableWidth >= 900
+        ? 300.0
+        : (availableWidth * 0.74).clamp(236.0, 310.0);
 
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: crossAxisCount,
-        mainAxisSpacing: MuseSpacing.sm,
-        crossAxisSpacing: MuseSpacing.sm,
-        mainAxisExtent: 58,
+    return SizedBox(
+      height: 194,
+      child: GridView.builder(
+        scrollDirection: Axis.horizontal,
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 3,
+          mainAxisSpacing: MuseSpacing.sm,
+          crossAxisSpacing: MuseSpacing.sm,
+          mainAxisExtent: cardWidth,
+        ),
+        itemCount: entries.length,
+        itemBuilder: (context, index) {
+          final entry = entries[index];
+          return _QuickPickTile(
+            entry: entry,
+            isActive: entry.id == activeTrackId,
+          );
+        },
       ),
-      itemCount: entries.length,
-      itemBuilder: (context, index) {
-        final entry = entries[index];
-        return _QuickPickTile(
-          entry: entry,
-          isActive: entry.id == activeTrackId,
-        );
-      },
     );
   }
 }
@@ -1927,6 +1958,14 @@ class _YouTubeWarningBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textTheme = Theme.of(context).textTheme;
+    final lower = message.toLowerCase();
+    final isQuota =
+        lower.contains('429') ||
+        lower.contains('quota') ||
+        lower.contains('rate limit');
+    final displayText = isQuota
+        ? 'YouTube daily search quota (10k/day) reached — playing Charts, Electro & Audius free audio until reset, or tap Fix Key.'
+        : 'Music API key issue ($message). Check Google Cloud Credentials or tap Fix Key.';
     return GlassContainer(
       padding: const EdgeInsets.symmetric(
         horizontal: MuseSpacing.md,
@@ -1947,7 +1986,7 @@ class _YouTubeWarningBanner extends StatelessWidget {
           const SizedBox(width: MuseSpacing.sm),
           Expanded(
             child: Text(
-              'Music API key issue ($message). Check Google Cloud Credentials or tap Fix Key.',
+              displayText,
               style: textTheme.bodySmall?.copyWith(
                 color: MuseColors.textPrimary,
               ),

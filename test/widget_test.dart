@@ -44,7 +44,7 @@ void main() {
 
       // Home tab renders without desktop sidebar; mini-player is hidden until playing.
       expect(find.text('MUSE'), findsNothing);
-      expect(find.text('Connect Song Search API Key'), findsOneWidget);
+      expect(find.text('Play Something'), findsOneWidget);
 
       // Tap a playable Quick Pick to start playback and reveal mobile mini-player.
       await tester.tap(find.text('Global Pop Hits').first);
@@ -100,7 +100,8 @@ void main() {
 
       await tester.tap(find.byTooltip('Settings').first);
       await tester.pumpAndSettle();
-      expect(find.text('Active Music Sources'), findsOneWidget);
+      expect(find.text('Music & Audio'), findsOneWidget);
+      expect(find.text('Theme & Appearance'), findsOneWidget);
     },
   );
 
@@ -170,10 +171,13 @@ void main() {
       findsOneWidget,
     );
 
-    // Navigate to Settings via sidebar.
+    // Navigate to Settings via sidebar and verify live theme palette options.
     await tester.tap(find.text('Settings'));
     await tester.pumpAndSettle();
-    expect(find.text('Active Music Sources'), findsOneWidget);
+    expect(find.text('Music & Audio'), findsOneWidget);
+    expect(find.text('Violet Pulse'), findsOneWidget);
+    await tester.tap(find.text('Violet Pulse'));
+    await tester.pumpAndSettle();
 
     // Navigate to Library via sidebar and verify glass dashboard grid cards.
     await tester.tap(find.text('Library'));

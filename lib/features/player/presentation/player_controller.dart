@@ -11,6 +11,7 @@ import '../../../core/config/app_config.dart';
 import '../../../data/models/music_source.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
+import '../../../data/providers/audius_provider.dart';
 import '../../../data/providers/itunes_provider.dart';
 import '../../../data/providers/youtube_provider.dart';
 import '../../../shared/state/app_providers.dart';
@@ -65,31 +66,56 @@ final previewToYoutubeResolverProvider =
           return null;
         }
         final config = ref.read(museConfigProvider).value ?? const MuseConfig();
-        if (!config.hasYoutubeKey || item.isYouTube) {
-          return null;
+        if (item.isYouTube) return null;
+        final http = ref.read(museHttpClientProvider);
+
+        if (config.hasYoutubeKey &&
+            !YouTubeProvider.isKeyInCooldown(config.youtubeApiKey)) {
+          try {
+            final yt = YouTubeProvider(
+              httpClient: http,
+              apiKey: config.youtubeApiKey,
+            );
+            final ytTrack = await yt.findPlayableMatch(
+              '${item.artist} ${item.title} official audio'.trim(),
+            );
+            if (ytTrack != null && ytTrack.isPlayable) {
+              final upgraded = PlayableItem.fromTrack(ytTrack);
+              return upgraded.copyWith(
+                artworkUrl:
+                    (item.artworkUrl != null && item.artworkUrl!.isNotEmpty)
+                    ? item.artworkUrl
+                    : upgraded.artworkUrl,
+                album: (item.album != null && item.album!.isNotEmpty)
+                    ? item.album
+                    : upgraded.album,
+                genres: item.genres.isNotEmpty ? item.genres : upgraded.genres,
+              );
+            }
+          } catch (_) {}
         }
+
+        // Zero-quota fallback: check Audius for a full-length direct MP3 stream.
         try {
-          final yt = YouTubeProvider(
-            httpClient: ref.read(museHttpClientProvider),
-            apiKey: config.youtubeApiKey,
+          final audius = AudiusProvider(httpClient: http);
+          final out = await audius.search(
+            SearchQuery(
+              text: '${item.title} ${item.artist}'.trim(),
+              entityType: SearchEntityType.tracks,
+              limitPerProvider: 3,
+            ),
           );
-          final ytTrack = await yt.findPlayableMatch(
-            '${item.artist} ${item.title} official audio'.trim(),
-          );
-          if (ytTrack == null || !ytTrack.isPlayable) return null;
-          final upgraded = PlayableItem.fromTrack(ytTrack);
-          return upgraded.copyWith(
-            artworkUrl: (item.artworkUrl != null && item.artworkUrl!.isNotEmpty)
-                ? item.artworkUrl
-                : upgraded.artworkUrl,
-            album: (item.album != null && item.album!.isNotEmpty)
-                ? item.album
-                : upgraded.album,
-            genres: item.genres.isNotEmpty ? item.genres : upgraded.genres,
-          );
-        } catch (_) {
-          return null;
-        }
+          final lowerTitle = item.title.trim().toLowerCase();
+          for (final t in out.tracks) {
+            if (t.isPlayable &&
+                (t.title.toLowerCase().contains(lowerTitle) ||
+                    lowerTitle.contains(t.title.toLowerCase()))) {
+              return PlayableItem.fromTrack(t);
+            }
+          }
+        } catch (_) {}
+
+        return null;
       };
     });
 
@@ -135,9 +161,34 @@ final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
       return selected.take(5).toList();
     }
 
-    // 2. Fetch fresh artist-similar songs when configured API key is available.
+    // 2. Fetch fresh similar songs via keyless Audius first (0 YouTube quota),
+    // falling back to YouTube only when key is healthy and not in cooldown.
     final config = ref.read(museConfigProvider).value ?? const MuseConfig();
-    if (config.hasYoutubeKey && selected.length < 4) {
+    if (selected.length < 4) {
+      try {
+        final audius = AudiusProvider(
+          httpClient: ref.read(museHttpClientProvider),
+        );
+        final genreSeed = seed.genres.isNotEmpty
+            ? seed.genres.first
+            : 'Electronic';
+        final out = await audius.search(
+          SearchQuery(
+            text: seed.artist.trim().isNotEmpty ? seed.artist : genreSeed,
+            entityType: SearchEntityType.tracks,
+            limitPerProvider: 6,
+          ),
+        );
+        for (final track in out.tracks) {
+          if (selected.length >= 6) break;
+          tryAdd(PlayableItem.fromTrack(track));
+        }
+      } catch (_) {}
+    }
+
+    if (config.hasYoutubeKey &&
+        !YouTubeProvider.isKeyInCooldown(config.youtubeApiKey) &&
+        selected.length < 3) {
       try {
         final yt = YouTubeProvider(
           httpClient: ref.read(museHttpClientProvider),
@@ -146,15 +197,16 @@ final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
         final artistSeed = seed.artist.trim();
         final genreSeed = seed.genres.isNotEmpty ? seed.genres.first : 'Pop';
         final queryText = artistSeed.isNotEmpty
-            ? '$artistSeed mix similar songs official audio'
-            : '$genreSeed hit songs official audio';
+            ? '$artistSeed official audio'
+            : '$genreSeed official audio';
 
         final outcome = await yt.search(
           SearchQuery(
             text: queryText,
             entityType: SearchEntityType.tracks,
-            limitPerProvider: 8,
+            limitPerProvider: 6,
           ),
+          skipDurationsLookup: true,
         );
         for (final track in outcome.tracks) {
           if (selected.length >= 6) break;
@@ -353,8 +405,8 @@ class PlayerNotifier extends Notifier<PlayerState> {
         if (upgraded != null) {
           effectiveItem = upgraded;
           _rememberResolved(item, upgraded);
-        } else if ((ref.read(museConfigProvider).value?.hasYoutubeKey ??
-                false) &&
+        } else if (!effectiveItem.hasDirectAudioUri &&
+            (ref.read(museConfigProvider).value?.hasYoutubeKey ?? false) &&
             !Platform.environment.containsKey('FLUTTER_TEST')) {
           state = state.copyWith(
             status: PlaybackStatus.error,
@@ -511,7 +563,8 @@ class PlayerNotifier extends Notifier<PlayerState> {
           queue: updatedQueue,
           duration: upgraded.duration ?? state.duration,
         );
-      } else if ((ref.read(museConfigProvider).value?.hasYoutubeKey ?? false) &&
+      } else if (!item.hasDirectAudioUri &&
+          (ref.read(museConfigProvider).value?.hasYoutubeKey ?? false) &&
           !Platform.environment.containsKey('FLUTTER_TEST')) {
         state = state.copyWith(
           status: PlaybackStatus.error,
@@ -576,72 +629,19 @@ class PlayerNotifier extends Notifier<PlayerState> {
     }
   }
 
-  /// Prefetches full stream resolution for upcoming queue tracks in parallel
-  /// so skipping Next or auto-advancing feels instant.
+  /// Only warms disk cache silently without firing automatic background YouTube
+  /// searches so the daily 10k API quota stays reserved for user actions.
   Future<void> _prefetchUpcomingPreviewTrack() async {
     if (_disposed) return;
     await _ensureDiskCacheLoaded();
-    final upcoming = <PlayableItem>[];
-    for (int offset = 1; offset <= 2; offset++) {
-      final idx = state.currentIndex + offset;
-      if (idx >= state.queue.length) break;
-      final candidate = state.queue[idx];
-      final normKey = _normalizedSongKey(candidate.title, candidate.artist);
-      if (candidate.isPreviewClip &&
-          !candidate.isYouTube &&
-          !_resolvedCache.containsKey(candidate.id) &&
-          !_resolvedCache.containsKey(normKey)) {
-        upcoming.add(candidate);
-      }
-    }
-    if (upcoming.isEmpty) return;
-
-    final resolver = ref.read(previewToYoutubeResolverProvider);
-    await Future.wait(
-      upcoming.map((candidate) async {
-        try {
-          final upgraded = await resolver(candidate);
-          if (!_disposed && upgraded != null) {
-            _rememberResolved(candidate, upgraded);
-          }
-        } catch (_) {}
-      }),
-    );
   }
 
-  /// Pre-warms upgrade resolution cache silently for top visible tracks when
-  /// full streaming is enabled so clicking any track starts fast.
+  /// Preloads local cache entries cleanly without burning YouTube search quota.
   Future<void> prefetchTracks(List<Track> tracks) async {
-    if (_disposed ||
-        !(ref.read(museConfigProvider).value?.hasYoutubeKey ?? false) ||
-        Platform.environment.containsKey('FLUTTER_TEST')) {
+    if (_disposed || Platform.environment.containsKey('FLUTTER_TEST')) {
       return;
     }
     await _ensureDiskCacheLoaded();
-    final toResolve = <PlayableItem>[];
-    for (final t in tracks) {
-      if (toResolve.length >= 3) break;
-      final item = PlayableItem.fromTrack(t);
-      final normKey = _normalizedSongKey(item.title, item.artist);
-      if (item.isPreviewClip &&
-          !item.isYouTube &&
-          !_resolvedCache.containsKey(item.id) &&
-          !_resolvedCache.containsKey(normKey)) {
-        toResolve.add(item);
-      }
-    }
-    if (toResolve.isEmpty) return;
-    final resolver = ref.read(previewToYoutubeResolverProvider);
-    await Future.wait(
-      toResolve.map((candidate) async {
-        try {
-          final upgraded = await resolver(candidate);
-          if (!_disposed && upgraded != null) {
-            _rememberResolved(candidate, upgraded);
-          }
-        } catch (_) {}
-      }),
-    );
   }
 
   /// Retries an alternative embeddable upload when a stream fails or blocks

@@ -16,12 +16,42 @@ class YouTubeProvider implements SearchableMusicProvider {
   YouTubeProvider({required this.httpClient, required this.apiKey});
 
   static const String _host = 'www.googleapis.com';
-  static const Duration _cacheTtl = Duration(minutes: 30);
+  static const Duration _cacheTtl = Duration(minutes: 45);
+  static final Map<String, DateTime> _quotaCooldownByKey = {};
 
   final MuseHttpClient httpClient;
   final String apiKey;
 
   bool get isConfigured => apiKey.trim().isNotEmpty;
+
+  /// Returns true when [key] recently returned HTTP 429 / quotaExceeded.
+  static bool isKeyInCooldown(String key) {
+    final clean = key.trim();
+    if (clean.isEmpty) return false;
+    final until = _quotaCooldownByKey[clean];
+    if (until == null) return false;
+    if (DateTime.now().isAfter(until)) {
+      _quotaCooldownByKey.remove(clean);
+      return false;
+    }
+    return true;
+  }
+
+  /// Clears any active rate-limit cooldown for [key] (e.g. when user updates key).
+  static void clearCooldown([String? key]) {
+    if (key == null) {
+      _quotaCooldownByKey.clear();
+    } else {
+      _quotaCooldownByKey.remove(key.trim());
+    }
+  }
+
+  void _markRateLimited([Duration duration = const Duration(minutes: 20)]) {
+    final clean = apiKey.trim();
+    if (clean.isNotEmpty) {
+      _quotaCooldownByKey[clean] = DateTime.now().add(duration);
+    }
+  }
 
   @override
   MusicProviderType get providerType => MusicProviderType.youtube;
@@ -50,6 +80,12 @@ class YouTubeProvider implements SearchableMusicProvider {
       return ProviderSearchOutcome(providerType: providerType);
     }
 
+    if (isKeyInCooldown(apiKey)) {
+      throw const RateLimitFailure(
+        message: 'YouTube daily quota reached (429).',
+      );
+    }
+
     final stopwatch = Stopwatch()..start();
     final limit = query.limitPerProvider.clamp(1, 20).toString();
     final searchTerm = _normalizeSongSearchQuery(
@@ -69,20 +105,28 @@ class YouTubeProvider implements SearchableMusicProvider {
       'key': apiKey.trim(),
     });
 
-    final json = await httpClient.getJsonMap(
-      searchUri,
-      providerName: displayName,
-      cacheTtl: _cacheTtl,
-    );
+    final Map<String, dynamic> json;
+    try {
+      json = await httpClient.getJsonMap(
+        searchUri,
+        providerName: displayName,
+        cacheTtl: _cacheTtl,
+      );
+    } on RateLimitFailure catch (e) {
+      _markRateLimited(e.retryAfter ?? const Duration(minutes: 20));
+      rethrow;
+    }
 
     if (json['error'] is Map<String, dynamic>) {
       final err = json['error'] as Map<String, dynamic>;
-      throw ProviderFailure(
-        providerName: displayName,
-        message:
-            (err['message'] as String?) ??
-            'YouTube Data API returned an error.',
-      );
+      final msg =
+          (err['message'] as String?) ?? 'YouTube Data API returned an error.';
+      if (msg.toLowerCase().contains('quota') ||
+          msg.toLowerCase().contains('rate limit')) {
+        _markRateLimited();
+        throw RateLimitFailure(message: msg);
+      }
+      throw ProviderFailure(providerName: displayName, message: msg);
     }
 
     final items = json['items'];

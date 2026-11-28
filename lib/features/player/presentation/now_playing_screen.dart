@@ -929,7 +929,7 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
         playsInline: true,
         strictRelatedVideos: true,
         privacyEnhancedMode: true,
-        pointerEvents: yt_iframe.PointerEvents.auto,
+        pointerEvents: yt_iframe.PointerEvents.none,
         videoStateUpdateInterval: 500,
       ),
     );
@@ -1076,103 +1076,96 @@ class _YoutubeSongStageState extends ConsumerState<_YoutubeSongStage> {
       );
     }
 
-    // Compliant >= 200x200 unobstructed stream viewport aligned cleanly to full
-    // width with full-bleed cover art during load — zero cropping or text noise.
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          minWidth: 240,
-          minHeight: 200,
-          maxWidth: 460,
-        ),
-        child: GlassContainer(
-          borderRadius: MuseSpacing.borderRadiusXl,
-          blurSigma: 14,
-          fillAlpha: 0.34,
-          glowColor: widget.item.accentColor,
-          glowBlur: 32,
-          padding: const EdgeInsets.all(MuseSpacing.xs + 2),
-          child: ClipRRect(
-            borderRadius: MuseSpacing.borderRadiusLg,
-            child: AspectRatio(
-              aspectRatio: 16 / 9,
-              child: yt_iframe.YoutubePlayer(
-                key: const ValueKey('muse_yt_stage'),
-                controller: _ytController!,
-                aspectRatio: 16 / 9,
-                backgroundColor: MuseColors.surface,
-                thumbnailQuality: yt_iframe.ThumbnailQuality.standard,
-                controlsBuilder: (context, isFullscreen) {
-                  return yt_iframe.YoutubeValueBuilder(
-                    controller: _ytController!,
-                    buildWhen: (o, n) => o.playerState != n.playerState,
-                    builder: (context, value) {
-                      final activePlaying =
-                          value.playerState == yt_iframe.PlayerState.playing;
-                      // Inside OverlayPortal above the WebView: cover loading,
-                      // buffering, cued, or paused states with clean album artwork
-                      // so no black spinner or red YouTube play button flashes,
-                      // while keeping active playback unobstructed.
-                      return IgnorePointer(
-                        ignoring: activePlaying,
-                        child: GestureDetector(
-                          onTap: () => _ytController?.playVideo(),
-                          child: AnimatedOpacity(
-                            duration: const Duration(milliseconds: 220),
-                            opacity: activePlaying ? 0.0 : 1.0,
-                            child: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                if (widget.item.artworkUrl != null &&
-                                    widget.item.artworkUrl!.isNotEmpty)
-                                  CachedNetworkImage(
-                                    imageUrl: widget.item.artworkUrl!,
-                                    fit: BoxFit.cover,
-                                    memCacheWidth: 900,
-                                    errorWidget: (_, _, _) => MuseArtwork(
-                                      size: 360,
-                                      accentColor: widget.item.accentColor,
-                                      fallbackIcon: Icons.music_note_rounded,
-                                      borderRadius: BorderRadius.zero,
-                                    ),
-                                  )
-                                else
-                                  MuseArtwork(
-                                    size: 360,
+    // Centered, evenly padded 1:1 album artwork card matching screen size —
+    // zero YouTube logo, play/pause chrome, or black letterbox bars.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = (constraints.biggest.shortestSide - 12).clamp(
+          220.0,
+          360.0,
+        );
+        return Center(
+          child: GlassContainer(
+            borderRadius: MuseSpacing.borderRadiusXl,
+            blurSigma: 14,
+            fillAlpha: 0.32,
+            glowColor: widget.item.accentColor,
+            glowBlur: 32,
+            padding: const EdgeInsets.all(MuseSpacing.sm + 2),
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: ClipRRect(
+                borderRadius: MuseSpacing.borderRadiusLg,
+                child: yt_iframe.YoutubePlayer(
+                  key: const ValueKey('muse_yt_stage'),
+                  controller: _ytController!,
+                  aspectRatio: 1,
+                  backgroundColor: MuseColors.surface,
+                  thumbnailQuality: yt_iframe.ThumbnailQuality.standard,
+                  controlsBuilder: (context, isFullscreen) {
+                    return yt_iframe.YoutubeValueBuilder(
+                      controller: _ytController!,
+                      buildWhen: (o, n) => o.playerState != n.playerState,
+                      builder: (context, value) {
+                        final bufferingNow =
+                            value.playerState ==
+                                yt_iframe.PlayerState.buffering ||
+                            value.playerState ==
+                                yt_iframe.PlayerState.unStarted ||
+                            value.playerState ==
+                                yt_iframe.PlayerState.unknown ||
+                            isLoading;
+                        return GestureDetector(
+                          onTap: () => ref
+                              .read(playerProvider.notifier)
+                              .togglePlayPause(),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (widget.item.artworkUrl != null &&
+                                  widget.item.artworkUrl!.isNotEmpty)
+                                CachedNetworkImage(
+                                  imageUrl: widget.item.artworkUrl!,
+                                  fit: BoxFit.cover,
+                                  memCacheWidth: 900,
+                                  errorWidget: (_, _, _) => MuseArtwork(
+                                    size: size,
                                     accentColor: widget.item.accentColor,
                                     fallbackIcon: Icons.music_note_rounded,
                                     borderRadius: BorderRadius.zero,
                                   ),
-                                if (value.playerState ==
-                                        yt_iframe.PlayerState.buffering ||
-                                    value.playerState ==
-                                        yt_iframe.PlayerState.unStarted ||
-                                    value.playerState ==
-                                        yt_iframe.PlayerState.unknown ||
-                                    isLoading)
-                                  const Positioned(
-                                    left: 0,
-                                    right: 0,
-                                    bottom: 0,
-                                    child: LinearProgressIndicator(
-                                      minHeight: 3,
-                                      backgroundColor: Colors.transparent,
-                                      color: MuseColors.primaryLight,
-                                    ),
+                                )
+                              else
+                                MuseArtwork(
+                                  size: size,
+                                  accentColor: widget.item.accentColor,
+                                  fallbackIcon: Icons.music_note_rounded,
+                                  borderRadius: BorderRadius.zero,
+                                ),
+                              if (bufferingNow)
+                                const Positioned(
+                                  left: 0,
+                                  right: 0,
+                                  bottom: 0,
+                                  child: LinearProgressIndicator(
+                                    minHeight: 3,
+                                    backgroundColor: Colors.transparent,
+                                    color: MuseColors.primaryLight,
                                   ),
-                              ],
-                            ),
+                                ),
+                            ],
                           ),
-                        ),
-                      );
-                    },
-                  );
-                },
+                        );
+                      },
+                    );
+                  },
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

@@ -1,10 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/config/app_config.dart';
+import '../../../data/models/music_source.dart';
 import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
+import '../../../data/providers/audius_provider.dart';
 import '../../../data/providers/itunes_provider.dart';
-import '../../../data/providers/youtube_provider.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../home/presentation/home_controller.dart';
 import '../../home/presentation/home_providers.dart';
@@ -21,8 +21,8 @@ final localRecommendationEngineProvider = Provider<LocalRecommendationEngine>((
   return const LocalRecommendationEngine();
 });
 
-/// Fetches additional tracks for the listener's heavy-rotation singer when live
-/// Home mode is active so their auto-created playlist keeps expanding.
+/// Fetches additional tracks for the listener's heavy-rotation singer at 0
+/// YouTube API quota cost so their auto-created playlist keeps expanding.
 final topArtistDiscoveryProvider = FutureProvider.family<List<Track>, String>((
   ref,
   artistName,
@@ -32,34 +32,38 @@ final topArtistDiscoveryProvider = FutureProvider.family<List<Track>, String>((
     return const <Track>[];
   }
   final http = ref.read(museHttpClientProvider);
-  final config = ref.read(museConfigProvider).value ?? const MuseConfig();
-  if (config.hasYoutubeKey) {
-    try {
-      final yt = YouTubeProvider(
-        httpClient: http,
-        apiKey: config.youtubeApiKey,
-      );
-      final out = await yt.search(
-        SearchQuery(
-          text: '$clean official audio songs',
-          entityType: SearchEntityType.tracks,
-          limitPerProvider: 8,
-        ),
-        skipDurationsLookup: true,
-      );
-      if (out.tracks.isNotEmpty) return out.tracks;
-    } catch (_) {}
-  }
   try {
+    final audius = AudiusProvider(httpClient: http);
     final itunes = ITunesProvider(httpClient: http);
-    final out = await itunes.search(
-      SearchQuery(
-        text: clean,
-        entityType: SearchEntityType.tracks,
-        limitPerProvider: 8,
-      ),
-    );
-    return out.tracks;
+    final results = await Future.wait([
+      audius
+          .search(
+            SearchQuery(
+              text: clean,
+              entityType: SearchEntityType.tracks,
+              limitPerProvider: 6,
+            ),
+          )
+          .catchError(
+            (_) => const ProviderSearchOutcome(
+              providerType: MusicProviderType.audius,
+            ),
+          ),
+      itunes
+          .search(
+            SearchQuery(
+              text: clean,
+              entityType: SearchEntityType.tracks,
+              limitPerProvider: 8,
+            ),
+          )
+          .catchError(
+            (_) => const ProviderSearchOutcome(
+              providerType: MusicProviderType.itunes,
+            ),
+          ),
+    ]);
+    return [...results[0].tracks, ...results[1].tracks];
   } catch (_) {
     return const <Track>[];
   }

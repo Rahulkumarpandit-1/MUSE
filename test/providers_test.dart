@@ -924,6 +924,40 @@ void main() {
         );
       },
     );
+
+    test(
+      'activates per-key rate-limit cooldown after HTTP 429 and resets on clearCooldown',
+      () async {
+        YouTubeProvider.clearCooldown('quota_key');
+        var calls = 0;
+        final mockClient = MockClient((_) async {
+          calls++;
+          return http.Response('{"error":{"message":"quotaExceeded"}}', 429);
+        });
+
+        final yt = YouTubeProvider(
+          httpClient: MuseHttpClient(client: mockClient),
+          apiKey: 'quota_key',
+        );
+
+        await expectLater(
+          yt.search(const SearchQuery(text: 'SZA')),
+          throwsA(isA<RateLimitFailure>()),
+        );
+        expect(calls, 1);
+        expect(YouTubeProvider.isKeyInCooldown('quota_key'), isTrue);
+
+        // Subsequent searches short-circuit without issuing redundant HTTP 429s.
+        await expectLater(
+          yt.search(const SearchQuery(text: 'Bruno Mars')),
+          throwsA(isA<RateLimitFailure>()),
+        );
+        expect(calls, 1);
+
+        YouTubeProvider.clearCooldown('quota_key');
+        expect(YouTubeProvider.isKeyInCooldown('quota_key'), isFalse);
+      },
+    );
   });
 
   group('ITunesProvider', () {

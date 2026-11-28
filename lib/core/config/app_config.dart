@@ -29,6 +29,8 @@ class MuseConfig {
   static const String envSupabaseAnonKey = String.fromEnvironment(
     'SUPABASE_ANON_KEY',
   );
+  static const String bundledYoutubeApiKey =
+      'AIzaSyBTsRnC3FfbynX9ckSwSiT2_d9-DxPv76Y';
 
   final String jamendoClientId;
   final String youtubeApiKey;
@@ -97,7 +99,9 @@ class MuseConfigStore {
           : storedJamendo.trim(),
       youtubeApiKey: MuseConfig.envYoutubeApiKey.trim().isNotEmpty
           ? MuseConfig.envYoutubeApiKey.trim()
-          : storedYoutube.trim(),
+          : (storedYoutube.trim().isNotEmpty
+                ? storedYoutube.trim()
+                : MuseConfig.bundledYoutubeApiKey),
       supabaseUrl: MuseConfig.envSupabaseUrl.trim().isNotEmpty
           ? MuseConfig.envSupabaseUrl.trim()
           : storedSupabaseUrl.trim(),
