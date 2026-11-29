@@ -15,6 +15,7 @@ import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
 import '../../../data/providers/radio_browser_provider.dart';
 import '../../../data/providers/youtube_provider.dart';
+import '../../../data/providers/youtube_stream_resolver.dart';
 import '../../../shared/state/app_providers.dart';
 import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_controller.dart';
@@ -216,49 +217,52 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
       final useHindiFeed =
           langPref == MuseMusicLanguagePref.hindi ||
           (langPref == MuseMusicLanguagePref.english && organicallyHindi);
-      final fallbackPool = switch (langPref) {
-        MuseMusicLanguagePref.hindi => const [
-          'Arijit Singh',
-          'Pritam',
-          'Diljit Dosanjh',
-          'Shreya Ghoshal',
-          'Atif Aslam',
-        ],
-        MuseMusicLanguagePref.mixed => const [
-          'The Weeknd',
-          'Arijit Singh',
-          'Alan Walker',
-          'Billie Eilish',
-          'Diljit Dosanjh',
-          'Dua Lipa',
-        ],
-        MuseMusicLanguagePref.english =>
-          useHindiFeed
-              ? const [
-                  'Arijit Singh',
-                  'The Weeknd',
-                  'Diljit Dosanjh',
-                  'Alan Walker',
-                  'Dua Lipa',
-                ]
-              : const [
-                  'The Weeknd',
-                  'Alan Walker',
-                  'Billie Eilish',
-                  'SZA',
-                  'Dua Lipa',
-                  'Sabrina Carpenter',
-                  'Bruno Mars',
-                ],
-      };
 
-      for (final fallbackSubject in fallbackPool) {
-        if (!interestSubjects.any(
-          (s) => s.toLowerCase() == fallbackSubject.toLowerCase(),
-        )) {
-          interestSubjects.add(fallbackSubject);
+      // Pull live daily trending charts (zero hardcoded artist lists!).
+      final liveChartEntries =
+          <({String title, String artist, String genre})>[];
+      if (isLiveAuto) {
+        final resolver = YouTubeStreamResolver();
+        try {
+          if (langPref == MuseMusicLanguagePref.mixed) {
+            final usCharts = await resolver.fetchLiveChartEntries(
+              countryCode: 'us',
+              limit: 10,
+            );
+            final inCharts = await resolver.fetchLiveChartEntries(
+              countryCode: 'in',
+              limit: 10,
+            );
+            liveChartEntries
+              ..addAll(usCharts)
+              ..addAll(inCharts);
+          } else {
+            final cc = useHindiFeed ? 'in' : 'us';
+            liveChartEntries.addAll(
+              await resolver.fetchLiveChartEntries(countryCode: cc, limit: 15),
+            );
+          }
+        } catch (_) {
+        } finally {
+          resolver.dispose();
         }
       }
+
+      for (final chart in liveChartEntries) {
+        if (!interestSubjects.any(
+          (s) => s.toLowerCase() == chart.artist.toLowerCase(),
+        )) {
+          interestSubjects.add(chart.artist);
+        }
+      }
+      if (interestSubjects.isEmpty) {
+        interestSubjects.add(
+          filter != 'All'
+              ? filter
+              : (useHindiFeed ? 'Hindi hits' : 'Global top hits'),
+        );
+      }
+
       spotlightLabel =
           interestSubjects[_refreshNonce % interestSubjects.length];
 
@@ -266,73 +270,73 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
           ? '${interestSubjects[variant % interestSubjects.length]} official audio'
           : null;
 
+      final chartQuery = liveChartEntries.isNotEmpty
+          ? '${liveChartEntries[variant % liveChartEntries.length].artist} ${liveChartEntries[variant % liveChartEntries.length].title}'
+          : null;
+
       final q = switch (filter) {
         'All' =>
           (interestQuery != null && variant % 2 == 0)
               ? interestQuery
-              : switch (langPref) {
-                  MuseMusicLanguagePref.hindi => switch (variant % 4) {
-                    0 => 'Arijit Singh Pritam official audio songs',
-                    1 => 'Shreya Ghoshal Atif Aslam official audio songs',
-                    2 => 'Diljit Dosanjh Karan Aujla official audio',
-                    _ => 'Vishal Shekhar Amit Trivedi official audio songs',
-                  },
-                  MuseMusicLanguagePref.mixed => switch (variant % 5) {
-                    0 => 'The Weeknd Dua Lipa SZA official audio',
-                    1 => 'Arijit Singh Diljit Dosanjh Pritam official audio',
-                    2 => 'Alan Walker Martin Garrix synth pop official audio',
-                    3 => 'Billie Eilish Olivia Rodrigo Sabrina Carpenter audio',
-                    _ =>
-                      'Justin Bieber Coldplay Imagine Dragons official audio',
-                  },
-                  MuseMusicLanguagePref.english =>
-                    useHindiFeed
-                        ? switch (variant % 4) {
-                            0 =>
-                              'Arijit Singh Diljit Dosanjh Pritam official audio',
-                            1 => 'The Weeknd Dua Lipa SZA official audio',
-                            2 =>
-                              'Alan Walker Martin Garrix synth pop official audio',
-                            _ => 'Shreya Ghoshal Billie Eilish official audio',
-                          }
-                        : switch (variant % 5) {
-                            0 => 'The Weeknd Dua Lipa SZA official audio',
-                            1 =>
-                              'Bruno Mars Sabrina Carpenter Coldplay official audio',
-                            2 =>
-                              'Alan Walker Martin Garrix electronic official audio',
-                            3 =>
-                              'Billie Eilish Olivia Rodrigo Imagine Dragons audio',
-                            _ =>
-                              'Lofi Girl Chillhop chilled beats official audio',
-                          },
-                },
-        'Global Top' => switch (variant % 3) {
-          0 => 'Billboard Hot 100 top singles official audio',
-          1 => 'Spotify global chart official audio tracks',
-          _ => 'Global pop R&B hit singles official audio',
-        },
-        'Bollywood' => switch (variant % 3) {
-          0 => 'Arijit Singh Pritam official audio songs',
-          1 => 'Shreya Ghoshal Vishal Shekhar official audio songs',
-          _ => 'Amit Trivedi Atif Aslam official audio songs',
-        },
+              : (chartQuery ??
+                    switch (langPref) {
+                      MuseMusicLanguagePref.hindi => switch (variant % 3) {
+                        0 => 'top hindi bollywood songs',
+                        1 => 'new hindi romantic hits',
+                        _ => 'indian pop chart songs',
+                      },
+                      MuseMusicLanguagePref.mixed => switch (variant % 4) {
+                        0 => 'top english pop hits',
+                        1 => 'top hindi bollywood songs',
+                        2 => 'electronic dance new releases',
+                        _ => 'lofi chill beats music',
+                      },
+                      MuseMusicLanguagePref.english =>
+                        useHindiFeed
+                            ? switch (variant % 3) {
+                                0 => 'top hindi bollywood songs',
+                                1 => 'indian pop chart hits',
+                                _ => 'global pop top hits',
+                              }
+                            : switch (variant % 4) {
+                                0 => 'top english pop hits',
+                                1 => 'new music friday pop R&B',
+                                2 => 'electronic dance music hits',
+                                _ => 'lofi chill focus beats',
+                              },
+                    }),
+        'Global Top' =>
+          chartQuery ??
+              switch (variant % 3) {
+                0 => 'Billboard Hot 100 top singles',
+                1 => 'global top songs chart',
+                _ => 'top global pop R&B hits',
+              },
+        'Bollywood' =>
+          chartQuery ??
+              switch (variant % 3) {
+                0 => 'top bollywood hindi songs',
+                1 => 'new hindi romantic film songs',
+                _ => 'popular bollywood music hits',
+              },
         'Punjabi' => switch (variant % 3) {
-          0 => 'Diljit Dosanjh Karan Aujla official audio',
-          1 => 'AP Dhillon Shubh official audio',
-          _ => 'Sidhu Moose Wala Guru Randhawa official audio',
+          0 => 'top punjabi songs',
+          1 => 'latest punjabi pop hits',
+          _ => 'trending punjabi music',
         },
-        'English' => switch (variant % 3) {
-          0 => 'The Weeknd SZA Billie Eilish official audio',
-          1 => 'Dua Lipa Sabrina Carpenter Bruno Mars official audio',
-          _ => 'Harry Styles Ed Sheeran Olivia Rodrigo official audio',
-        },
+        'English' =>
+          chartQuery ??
+              switch (variant % 3) {
+                0 => 'top english pop R&B singles',
+                1 => 'new english pop hits',
+                _ => 'top US UK chart songs',
+              },
         'Electro' || 'Electronic' => switch (variant % 3) {
-          0 => 'Electronic EDM dance synth official audio',
-          1 => 'Progressive house melodic bass official audio',
-          _ => 'Future bass synthwave club official audio',
+          0 => 'electronic EDM dance music hits',
+          1 => 'progressive house melodic bass',
+          _ => 'future bass synthwave electronic',
         },
-        _ => '$filter artist singles official audio',
+        _ => '$filter music hits',
       };
       final outcome = await yt.search(
         SearchQuery(
@@ -447,22 +451,18 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
         apiKey: config.youtubeApiKey,
       );
       final lowerGenre = genre.toLowerCase();
-      final artistFallback = lowerGenre.contains('bollywood')
-          ? 'Arijit Singh Pritam Hindi'
+      final fallbackTerm = lowerGenre.contains('bollywood')
+          ? 'top hindi bollywood songs'
           : lowerGenre.contains('punjabi')
-          ? 'Diljit Dosanjh Karan Aujla'
+          ? 'top punjabi music hits'
           : lowerGenre.contains('lofi') || lowerGenre.contains('lo-fi')
-          ? 'Lofi Girl Chillhop Music chilled beats'
+          ? 'lofi chill focus beats'
           : lowerGenre.contains('electro')
-          ? 'Alan Walker Calvin Harris'
+          ? 'electronic dance synth hits'
           : lowerGenre.contains('hip')
-          ? 'Kendrick Lamar Travis Scott Drake'
-          : 'The Weeknd Dua Lipa SZA';
-      for (final attemptQuery in [
-        query,
-        '$artistFallback songs',
-        '$genre hit songs',
-      ]) {
+          ? 'top hip hop rap hits'
+          : 'top $genre chart hits';
+      for (final attemptQuery in [query, fallbackTerm, '$genre music']) {
         try {
           final out = await yt.search(
             SearchQuery(

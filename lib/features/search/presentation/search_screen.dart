@@ -86,16 +86,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       return;
     }
 
-    final playableQueue = allTracks
-        .where((t) => t.isPlayable)
-        .map(PlayableItem.fromTrack)
-        .toList();
+    final tappedItem = PlayableItem.fromTrack(track);
     final notifier = ref.read(playerProvider.notifier);
-    await notifier.playItem(
-      PlayableItem.fromTrack(track),
-      queue: playableQueue,
-    );
-    if (playableQueue.length == 1 && !playableQueue.first.isLiveStream) {
+    await notifier.playItem(tappedItem, queue: [tappedItem]);
+    if (!tappedItem.isLiveStream) {
       unawaited(notifier.loadMoreQueueTracks(force: true));
     }
   }

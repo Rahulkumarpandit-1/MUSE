@@ -1136,6 +1136,126 @@ void main() {
           ),
           isFalse,
         );
+        expect(
+          YouTubeStreamResolver.isNonSongOrClipSpam(
+            'Love Me Like You Do (Lyrics Cover) | Pop Mage',
+            'Pop Mage',
+            duration: const Duration(minutes: 3, seconds: 50),
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    test(
+      'YouTubeStreamResolver.fetchUpNextRadio extracts verified artist vibe tracks and excludes seed & covers',
+      () async {
+        final mockClient = MockClient((request) async {
+          if (request.url.path.contains('/youtubei/v1/next')) {
+            return http.Response(
+              jsonEncode({
+                'contents': {
+                  'contents': [
+                    {
+                      'playlistPanelVideoRenderer': {
+                        'videoId': 'seed123',
+                        'title': {
+                          'runs': [
+                            {'text': 'Chill Rain Beat'},
+                          ],
+                        },
+                        'lengthText': {
+                          'runs': [
+                            {'text': '2:45'},
+                          ],
+                        },
+                        'longBylineText': {
+                          'runs': [
+                            {
+                              'text': 'ChillHop',
+                              'navigationEndpoint': {
+                                'browseEndpoint': {
+                                  'browseId': 'UC_artist_1',
+                                  'browseEndpointContextSupportedConfigs': {
+                                    'browseEndpointContextMusicConfig': {
+                                      'pageType': 'MUSIC_PAGE_TYPE_ARTIST',
+                                    },
+                                  },
+                                },
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    },
+                    {
+                      'playlistPanelVideoRenderer': {
+                        'videoId': 'v_cover_spam',
+                        'title': {
+                          'runs': [
+                            {'text': 'Hit Song (Lyrics Cover) | Random'},
+                          ],
+                        },
+                        'lengthText': {
+                          'runs': [
+                            {'text': '3:20'},
+                          ],
+                        },
+                        'longBylineText': {
+                          'runs': [
+                            {'text': 'Random Cover'},
+                          ],
+                        },
+                      },
+                    },
+                    {
+                      'playlistPanelVideoRenderer': {
+                        'videoId': 'v_real_lofi',
+                        'title': {
+                          'runs': [
+                            {'text': 'Midnight Coffee'},
+                          ],
+                        },
+                        'lengthText': {
+                          'runs': [
+                            {'text': '3:02'},
+                          ],
+                        },
+                        'longBylineText': {
+                          'runs': [
+                            {
+                              'text': 'Idealism',
+                              'navigationEndpoint': {
+                                'browseEndpoint': {
+                                  'browseId': 'UC_artist_2',
+                                  'browseEndpointContextSupportedConfigs': {
+                                    'browseEndpointContextMusicConfig': {
+                                      'pageType': 'MUSIC_PAGE_TYPE_ARTIST',
+                                    },
+                                  },
+                                },
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    },
+                  ],
+                },
+              }),
+              200,
+            );
+          }
+          return http.Response('Not found', 404);
+        });
+
+        final resolver = YouTubeStreamResolver(httpClient: mockClient);
+        final radio = await resolver.fetchUpNextRadio('seed123');
+        expect(radio.length, 1);
+        expect(radio.first.videoId, 'v_real_lofi');
+        expect(radio.first.author, 'Idealism');
+        expect(radio.first.isVerifiedArtist, isTrue);
+        resolver.dispose();
       },
     );
   });

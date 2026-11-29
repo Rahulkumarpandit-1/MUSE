@@ -406,10 +406,12 @@ class YouTubeProvider implements SearchableMusicProvider {
             limit: limit,
             allowLongMixes: includeMixes,
           );
+    final verifiedOnly = raw.where((r) => r.isVerifiedArtist).toList();
+    final filteredRaw = verifiedOnly.isNotEmpty ? verifiedOnly : raw;
     final tracks = <Track>[];
     final artistsByKey = <String, Artist>{};
 
-    for (final item in raw) {
+    for (final item in filteredRaw) {
       if (item.videoId.isEmpty || item.title.isEmpty) continue;
       if (!includeMixes &&
           YouTubeStreamResolver.isNonSongOrClipSpam(

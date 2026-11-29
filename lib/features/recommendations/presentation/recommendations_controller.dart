@@ -21,16 +21,22 @@ final localRecommendationEngineProvider = Provider<LocalRecommendationEngine>((
   return const LocalRecommendationEngine();
 });
 
-/// Fetches official Lo-Fi & Chill Focus beats when auto-loading Home mixes.
-final lofiFeedProvider = FutureProvider<List<Track>>((ref) async {
+/// Dynamically fetches official tracks matching the user's current top vibe/genre
+/// or falls back to YouTube Music Explore trending tracks (zero hardcoded artists).
+final emergentVibeFeedProvider = FutureProvider.family<List<Track>, String>((
+  ref,
+  vibeQuery,
+) async {
   if (!ref.read(homeAutoLoadProvider)) return const <Track>[];
+  final cleanVibe = vibeQuery.trim();
+  if (cleanVibe.isEmpty) return const <Track>[];
   final config = ref.read(museConfigProvider).value ?? const MuseConfig();
   final http = ref.read(museHttpClientProvider);
   try {
     final yt = YouTubeProvider(httpClient: http, apiKey: config.youtubeApiKey);
     final out = await yt.search(
-      const SearchQuery(
-        text: 'Lofi Girl Chillhop Music chilled beats official audio',
+      SearchQuery(
+        text: '$cleanVibe official music',
         entityType: SearchEntityType.tracks,
         limitPerProvider: 12,
       ),
@@ -38,15 +44,17 @@ final lofiFeedProvider = FutureProvider<List<Track>>((ref) async {
     );
     return out.tracks
         .map(
-          (t) => t.copyWith(
-            genres: t.genres.isEmpty ? const ['Lo-Fi', 'Chill'] : t.genres,
-            language: t.language ?? 'english',
-          ),
+          (t) => t.copyWith(genres: t.genres.isEmpty ? [cleanVibe] : t.genres),
         )
         .toList();
   } catch (_) {
     return const <Track>[];
   }
+});
+
+/// Kept as an empty/non-hardcoded compatibility provider for Home refreshes.
+final lofiFeedProvider = FutureProvider<List<Track>>((ref) async {
+  return const <Track>[];
 });
 
 /// Fetches additional full-length tracks for a listener's top artist when a
@@ -108,6 +116,12 @@ final recommendationsProvider = Provider<RecommendationResult>((ref) {
       ? (ref.watch(topArtistDiscoveryProvider(topSinger)).value ??
             const <Track>[])
       : const <Track>[];
+  final topVibe = preliminaryProfile.topGenres.isNotEmpty
+      ? preliminaryProfile.topGenres.first
+      : '';
+  final extraVibeTracks = topVibe.isNotEmpty
+      ? (ref.watch(emergentVibeFeedProvider(topVibe)).value ?? const <Track>[])
+      : const <Track>[];
 
   final candidatesByKey = <String, Track>{};
   void addTracks(Iterable<Track> tracks) {
@@ -123,6 +137,7 @@ final recommendationsProvider = Provider<RecommendationResult>((ref) {
   addTracks(homeDiscovery.interestArtistTracks);
   addTracks(electroFeed);
   addTracks(lofiFeed);
+  addTracks(extraVibeTracks);
   if (globalCharts != null) {
     addTracks(globalCharts.topSongs);
     addTracks(globalCharts.electroSongs);

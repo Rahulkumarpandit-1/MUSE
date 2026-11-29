@@ -459,34 +459,35 @@ class LocalRecommendationEngine {
       );
     }
 
-    // Mix 4: Auto Heavy-Rotation Singer / Vibe Playlist (e.g. Alan Walker & Electro)
+    // Mix 4: Auto Heavy-Rotation Artist + Vibe Mix (100% driven by listener behavior)
     if (profile.topArtists.isNotEmpty) {
       final favArtist = profile.topArtists.first;
       final favWeight = profile.artistWeights[favArtist] ?? 0;
       if (favWeight >= 1.5) {
         final favLower = favArtist.toLowerCase();
-        final isElectroArtist = _isElectroArtist(favLower);
         final byArtist = playable
             .where((t) => t.artistName.toLowerCase().contains(favLower))
             .toList();
-        final topGenreLower = profile.topGenres.isNotEmpty
-            ? profile.topGenres.first.toLowerCase()
-            : '';
+        final inferredGenre =
+            byArtist.isNotEmpty && byArtist.first.genres.isNotEmpty
+            ? byArtist.first.genres.first
+            : (profile.topGenres.isNotEmpty ? profile.topGenres.first : '');
+        final topGenreLower = inferredGenre.toLowerCase();
         final similarFresh = playable
             .where(
               (t) =>
                   !t.artistName.toLowerCase().contains(favLower) &&
-                  (isElectroArtist
-                      ? _isElectroTrack(t)
-                      : (topGenreLower.isEmpty ||
-                            _matchesGenre(t, topGenreLower))),
+                  (topGenreLower.isEmpty || _matchesGenre(t, topGenreLower)),
             )
             .take(8)
             .toList();
         final combined = <Track>[...byArtist.take(8), ...similarFresh];
         if (combined.isNotEmpty) {
-          final autoTitle = isElectroArtist
+          final isElectro = _electroKeywords.any(topGenreLower.contains);
+          final autoTitle = isElectro
               ? '$favArtist & Electro Mix'
+              : inferredGenre.isNotEmpty
+              ? '$favArtist & $inferredGenre Mix'
               : '$favArtist Heavy Rotation';
           mixes.add(
             RecommendationMix(
@@ -574,31 +575,7 @@ class LocalRecommendationEngine {
       if (_electroKeywords.any(lower.contains)) return true;
     }
     final titleLower = track.title.toLowerCase();
-    final artistLower = track.artistName.toLowerCase();
-    return _electroKeywords.any(titleLower.contains) ||
-        _isElectroArtist(artistLower);
-  }
-
-  static const List<String> _electroArtistHints = [
-    'alan walker',
-    'martin garrix',
-    'marshmello',
-    'avicii',
-    'calvin harris',
-    'david guetta',
-    'kygo',
-    'zedd',
-    'illenium',
-    'chainsmokers',
-    'swedish house mafia',
-    'dj snake',
-    'tiesto',
-    'deadmau5',
-    'k-391',
-  ];
-
-  bool _isElectroArtist(String artistLower) {
-    return _electroArtistHints.any(artistLower.contains);
+    return _electroKeywords.any(titleLower.contains);
   }
 
   static const List<String> _lofiKeywords = [
@@ -627,24 +604,20 @@ class LocalRecommendationEngine {
     'hindi',
     'bollywood',
     'punjabi',
-    'arijit',
-    'pritam',
-    'shreya ghoshal',
-    'diljit',
-    'karan aujla',
-    'ap dhillon',
-    'sidhu moose',
-    'atif aslam',
-    'jubin nautiyal',
-    'vishal',
-    'amit trivedi',
-    'neha kakkar',
-    'badshah',
-    'shubh',
+    'bhangra',
+    'ghazal',
+    'sufi',
+    'desipop',
     't-series',
     'zee music',
     'saregama',
+    'tips official',
+    'yrf',
   ];
+
+  static final RegExp _indicScriptPattern = RegExp(
+    r'[\u0900-\u097F\u0A00-\u0A7F]',
+  );
 
   static bool _isHindiTrack(Track track) {
     final lang = track.language?.trim().toLowerCase() ?? '';
@@ -661,7 +634,9 @@ class LocalRecommendationEngine {
     }
     final text =
         '${track.artistName.toLowerCase()} ${track.title.toLowerCase()} ${track.albumTitle?.toLowerCase() ?? ''}';
-    return _hindiSignals.any(text.contains);
+    return _indicScriptPattern.hasMatch(track.title) ||
+        _indicScriptPattern.hasMatch(track.artistName) ||
+        _hindiSignals.any(text.contains);
   }
 
   String? _firstArtwork(List<Track> tracks) {

@@ -36,6 +36,7 @@ class FallbackYouTubeVideo {
     required this.thumbnailUrl,
     this.duration,
     this.publishYear,
+    this.isVerifiedArtist = false,
   });
 
   final String videoId;
@@ -45,6 +46,7 @@ class FallbackYouTubeVideo {
   final String thumbnailUrl;
   final Duration? duration;
   final int? publishYear;
+  final bool isVerifiedArtist;
 }
 
 /// Resolves YouTube video IDs to direct audio stream URLs (`just_audio` /
@@ -369,6 +371,11 @@ class YouTubeStreamResolver {
       return true;
     }
 
+    final coverPattern = RegExp(
+      r'\((?:[^)]*\bcover\b[^)]*)\)|\[(?:[^\]]*\bcover\b[^\]]*)\]|\blyrics?\s+cover\b|\bcover\s+(?:by|version)\b|\b(?:acoustic|piano|guitar|violin|vocal|lofi|male|female|hindi|english)\s+cover\b',
+    );
+    if (coverPattern.hasMatch(lowerTitle)) return true;
+
     if (!allowLongMixes) {
       const mixSignals = [
         'nonstop',
@@ -387,6 +394,358 @@ class YouTubeStreamResolver {
       if (mixSignals.any(lowerTitle.contains)) return true;
     }
     return false;
+  }
+
+  static final RegExp _artistNoiseToken = RegExp(
+    r'^(?:unknown|various artists?|music artist)$',
+    caseSensitive: false,
+  );
+
+  /// Calls YouTube Music's real "Up Next" Song Radio (`RDAMVM<videoId>`) to
+  /// retrieve vibe-, mood-, tempo-, and language-matched official artist tracks
+  /// for collaborative-filtering queue autoplay.
+  Future<List<FallbackYouTubeVideo>> fetchUpNextRadio(
+    String videoId, {
+    int limit = 30,
+    String countryCode = 'US',
+    bool preferVerifiedArtists = true,
+  }) async {
+    final cleanId = videoId.trim();
+    if (cleanId.isEmpty) return const [];
+    try {
+      final resp = await _http
+          .post(
+            Uri.parse(
+              'https://music.youtube.com/youtubei/v1/next?prettyPrint=false',
+            ),
+            headers: const {
+              'Content-Type': 'application/json',
+              'Origin': 'https://music.youtube.com',
+              'User-Agent': 'Mozilla/5.0',
+            },
+            body: jsonEncode({
+              'context': {
+                'client': {
+                  'clientName': 'WEB_REMIX',
+                  'clientVersion': '1.20250312.01.00',
+                  'hl': 'en',
+                  'gl': countryCode,
+                },
+              },
+              'videoId': cleanId,
+              'playlistId': 'RDAMVM$cleanId',
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      if (resp.statusCode != 200) return const [];
+
+      final data = jsonDecode(resp.body);
+      if (data is! Map<String, dynamic>) return const [];
+
+      final verified = <FallbackYouTubeVideo>[];
+      final fallback = <FallbackYouTubeVideo>[];
+      final seenIds = <String>{cleanId};
+
+      void walk(dynamic node) {
+        if (verified.length + fallback.length >= limit * 2) return;
+        if (node is Map<String, dynamic>) {
+          final panel = node['playlistPanelVideoRenderer'];
+          if (panel is Map<String, dynamic>) {
+            final parsed = _parsePlaylistPanelVideoRenderer(panel);
+            if (parsed != null &&
+                seenIds.add(parsed.videoId) &&
+                !isNonSongOrClipSpam(
+                  parsed.title,
+                  parsed.author,
+                  duration: parsed.duration,
+                  allowLongMixes: false,
+                )) {
+              if (parsed.isVerifiedArtist) {
+                verified.add(parsed);
+              } else if (!preferVerifiedArtists) {
+                fallback.add(parsed);
+              }
+            }
+            return;
+          }
+          for (final value in node.values) {
+            walk(value);
+          }
+        } else if (node is List) {
+          for (final value in node) {
+            walk(value);
+          }
+        }
+      }
+
+      walk(data);
+      final combined = verified.isNotEmpty
+          ? verified
+          : (fallback.isNotEmpty ? fallback : const <FallbackYouTubeVideo>[]);
+      return combined.take(limit).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Fetches live official trending singles from YouTube Music's Explore
+  /// catalog (`FEmusic_explore`) for zero-hardcode Home discovery.
+  Future<List<FallbackYouTubeVideo>> fetchExploreTrendingSongs({
+    String countryCode = 'US',
+    int limit = 25,
+  }) async {
+    try {
+      final resp = await _http
+          .post(
+            Uri.parse(
+              'https://music.youtube.com/youtubei/v1/browse?prettyPrint=false',
+            ),
+            headers: const {
+              'Content-Type': 'application/json',
+              'Origin': 'https://music.youtube.com',
+              'User-Agent': 'Mozilla/5.0',
+            },
+            body: jsonEncode({
+              'context': {
+                'client': {
+                  'clientName': 'WEB_REMIX',
+                  'clientVersion': '1.20250312.01.00',
+                  'hl': 'en',
+                  'gl': countryCode,
+                },
+              },
+              'browseId': 'FEmusic_explore',
+            }),
+          )
+          .timeout(const Duration(seconds: 12));
+      if (resp.statusCode != 200) return const [];
+
+      final data = jsonDecode(resp.body);
+      if (data is! Map<String, dynamic>) return const [];
+
+      final verified = <FallbackYouTubeVideo>[];
+      final seenIds = <String>{};
+
+      void walk(dynamic node) {
+        if (verified.length >= limit) return;
+        if (node is Map<String, dynamic>) {
+          final listRenderer = node['musicResponsiveListItemRenderer'];
+          if (listRenderer is Map<String, dynamic>) {
+            final parsed = _parseMusicListItemRenderer(listRenderer);
+            if (parsed != null &&
+                parsed.isVerifiedArtist &&
+                seenIds.add(parsed.videoId) &&
+                !isNonSongOrClipSpam(
+                  parsed.title,
+                  parsed.author,
+                  duration: parsed.duration,
+                  allowLongMixes: false,
+                )) {
+              verified.add(parsed);
+            }
+            return;
+          }
+          final twoRow = node['musicTwoRowItemRenderer'];
+          if (twoRow is Map<String, dynamic>) {
+            final parsed = _parseMusicTwoRowItemRenderer(twoRow);
+            if (parsed != null &&
+                parsed.isVerifiedArtist &&
+                seenIds.add(parsed.videoId) &&
+                !isNonSongOrClipSpam(
+                  parsed.title,
+                  parsed.author,
+                  duration: parsed.duration,
+                  allowLongMixes: false,
+                )) {
+              verified.add(parsed);
+            }
+            return;
+          }
+          for (final value in node.values) {
+            walk(value);
+          }
+        } else if (node is List) {
+          for (final value in node) {
+            walk(value);
+          }
+        }
+      }
+
+      walk(data);
+      return verified.take(limit).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Fetches live daily Top Songs artists/titles from Apple Music RSS Charts
+  /// (`itunes.apple.com`) so Home discovery queries adapt dynamically every day
+  /// with zero hardcoded artist lists.
+  Future<List<({String title, String artist, String genre})>>
+  fetchLiveChartEntries({String countryCode = 'us', int limit = 20}) async {
+    try {
+      final cc = countryCode.trim().toLowerCase();
+      final uri = Uri.parse(
+        'https://itunes.apple.com/$cc/rss/topsongs/limit=${limit.clamp(5, 50)}/json',
+      );
+      final resp = await _http.get(uri).timeout(const Duration(seconds: 8));
+      if (resp.statusCode != 200) return const [];
+      final data = jsonDecode(resp.body);
+      final feed = (data is Map) ? data['feed'] : null;
+      final entries = (feed is Map) ? feed['entry'] : null;
+      if (entries is! List) return const [];
+
+      final out = <({String title, String artist, String genre})>[];
+      for (final raw in entries.whereType<Map>()) {
+        final nameMap = raw['im:name'];
+        final artistMap = raw['im:artist'];
+        final categoryMap = raw['category'];
+        final attrsMap = categoryMap is Map ? categoryMap['attributes'] : null;
+        final title = nameMap is Map
+            ? (nameMap['label'] as String?)?.trim() ?? ''
+            : '';
+        final artist = artistMap is Map
+            ? (artistMap['label'] as String?)?.trim() ?? ''
+            : '';
+        final genre = attrsMap is Map
+            ? (attrsMap['label'] as String?)?.trim() ?? 'Pop'
+            : 'Pop';
+        if (title.isEmpty || artist.isEmpty) continue;
+        if (isNonSongOrClipSpam(title, artist, allowLongMixes: false)) continue;
+        out.add((title: title, artist: artist, genre: genre));
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  FallbackYouTubeVideo? _parsePlaylistPanelVideoRenderer(
+    Map<String, dynamic> panel,
+  ) {
+    final vid = (panel['videoId'] as String?)?.trim() ?? '';
+    if (vid.isEmpty) return null;
+
+    final titleRuns = panel['title']?['runs'];
+    final title = titleRuns is List
+        ? titleRuns
+              .whereType<Map>()
+              .map((r) => (r['text'] as String?) ?? '')
+              .join()
+              .trim()
+        : '';
+    if (title.isEmpty) return null;
+
+    final lengthRuns = panel['lengthText']?['runs'];
+    final lengthText = lengthRuns is List && lengthRuns.isNotEmpty
+        ? ((lengthRuns.first as Map?)?['text'] as String?)?.trim()
+        : null;
+    final duration = lengthText != null
+        ? _parseColonDuration(lengthText)
+        : null;
+
+    final bylineRuns = panel['longBylineText']?['runs'];
+    final verifiedArtists = <String>[];
+    final fallbackArtists = <String>[];
+    var channelId = '';
+
+    if (bylineRuns is List) {
+      for (final run in bylineRuns.whereType<Map>()) {
+        final text = ((run['text'] as String?) ?? '').trim();
+        if (text.isEmpty || text == '•' || text == '&' || text == ',') continue;
+        final browseId =
+            (run['navigationEndpoint']?['browseEndpoint']?['browseId']
+                    as String?)
+                ?.trim() ??
+            '';
+        final pageType =
+            (run['navigationEndpoint']?['browseEndpoint']?['browseEndpointContextSupportedConfigs']?['browseEndpointContextMusicConfig']?['pageType']
+                    as String?)
+                ?.trim() ??
+            '';
+        if (pageType == 'MUSIC_PAGE_TYPE_ARTIST') {
+          verifiedArtists.add(text);
+          if (channelId.isEmpty) channelId = browseId;
+        } else if (fallbackArtists.isEmpty &&
+            pageType.isEmpty &&
+            !text.contains('views') &&
+            !text.contains('plays') &&
+            !RegExp(r'^\d{4}$').hasMatch(text)) {
+          fallbackArtists.add(text);
+        }
+      }
+    }
+
+    final isVerified =
+        verifiedArtists.isNotEmpty &&
+        !_artistNoiseToken.hasMatch(verifiedArtists.first);
+    final author = verifiedArtists.isNotEmpty
+        ? verifiedArtists.join(', ')
+        : (fallbackArtists.isNotEmpty ? fallbackArtists.first : 'Music Artist');
+
+    return FallbackYouTubeVideo(
+      videoId: vid,
+      title: title,
+      author: author,
+      channelId: channelId,
+      thumbnailUrl: 'https://img.youtube.com/vi/$vid/hqdefault.jpg',
+      duration: duration,
+      isVerifiedArtist: isVerified,
+    );
+  }
+
+  FallbackYouTubeVideo? _parseMusicTwoRowItemRenderer(
+    Map<String, dynamic> item,
+  ) {
+    final vid =
+        (item['navigationEndpoint']?['watchEndpoint']?['videoId'] as String?)
+            ?.trim() ??
+        '';
+    if (vid.isEmpty) return null;
+
+    final titleRuns = item['title']?['runs'];
+    final title = titleRuns is List
+        ? titleRuns
+              .whereType<Map>()
+              .map((r) => (r['text'] as String?) ?? '')
+              .join()
+              .trim()
+        : '';
+    if (title.isEmpty) return null;
+
+    final subRuns = item['subtitle']?['runs'];
+    final verifiedArtists = <String>[];
+    var channelId = '';
+    if (subRuns is List) {
+      for (final run in subRuns.whereType<Map>()) {
+        final text = ((run['text'] as String?) ?? '').trim();
+        if (text.isEmpty || text == '•') continue;
+        final pageType =
+            (run['navigationEndpoint']?['browseEndpoint']?['browseEndpointContextSupportedConfigs']?['browseEndpointContextMusicConfig']?['pageType']
+                    as String?)
+                ?.trim() ??
+            '';
+        final browseId =
+            (run['navigationEndpoint']?['browseEndpoint']?['browseId']
+                    as String?)
+                ?.trim() ??
+            '';
+        if (pageType == 'MUSIC_PAGE_TYPE_ARTIST') {
+          verifiedArtists.add(text);
+          if (channelId.isEmpty) channelId = browseId;
+        }
+      }
+    }
+    if (verifiedArtists.isEmpty) return null;
+
+    return FallbackYouTubeVideo(
+      videoId: vid,
+      title: title,
+      author: verifiedArtists.join(', '),
+      channelId: channelId,
+      thumbnailUrl: 'https://img.youtube.com/vi/$vid/hqdefault.jpg',
+      isVerifiedArtist: true,
+    );
   }
 
   Future<List<FallbackYouTubeVideo>> _searchViaYoutubeMusic(
@@ -425,10 +784,11 @@ class YouTubeStreamResolver {
       if (data is! Map<String, dynamic>) return const [];
 
       final out = <FallbackYouTubeVideo>[];
+      final fallback = <FallbackYouTubeVideo>[];
       final seenIds = <String>{};
 
       void walk(dynamic node) {
-        if (out.length >= limit) return;
+        if (out.length >= limit && fallback.length >= limit) return;
         if (node is Map<String, dynamic>) {
           final renderer = node['musicResponsiveListItemRenderer'];
           if (renderer is Map<String, dynamic>) {
@@ -441,24 +801,30 @@ class YouTubeStreamResolver {
                   allowLongMixes: false,
                 ) &&
                 seenIds.add(parsed.videoId)) {
-              out.add(parsed);
+              if (parsed.isVerifiedArtist) {
+                out.add(parsed);
+              } else {
+                fallback.add(parsed);
+              }
             }
             return;
           }
           for (final value in node.values) {
-            if (out.length >= limit) break;
+            if (out.length >= limit && fallback.length >= limit) break;
             walk(value);
           }
         } else if (node is List) {
           for (final value in node) {
-            if (out.length >= limit) break;
+            if (out.length >= limit && fallback.length >= limit) break;
             walk(value);
           }
         }
       }
 
       walk(data);
-      return out;
+      return out.isNotEmpty
+          ? out.take(limit).toList()
+          : fallback.take(limit).toList();
     } catch (_) {
       return const [];
     }
@@ -475,7 +841,8 @@ class YouTubeStreamResolver {
     if (cols is! List || cols.isEmpty) return null;
 
     String? title;
-    final artistParts = <String>[];
+    final verifiedArtistParts = <String>[];
+    final fallbackArtistParts = <String>[];
     var channelId = '';
     Duration? duration;
 
@@ -512,30 +879,36 @@ class YouTubeStreamResolver {
                   ?.trim() ??
               '';
           if (pageType == 'MUSIC_PAGE_TYPE_ARTIST') {
-            artistParts.add(text);
+            verifiedArtistParts.add(text);
             if (channelId.isEmpty) channelId = browseId;
-          } else if (artistParts.isEmpty &&
+          } else if (fallbackArtistParts.isEmpty &&
               pageType.isEmpty &&
               !text.contains('plays') &&
               !text.contains('views')) {
-            artistParts.add(text);
+            fallbackArtistParts.add(text);
           }
         }
       }
     }
 
     if (title == null || title.isEmpty) return null;
-    final author = artistParts.isNotEmpty
-        ? artistParts.join(', ')
-        : 'Music Artist';
+    final isVerified =
+        verifiedArtistParts.isNotEmpty &&
+        !_artistNoiseToken.hasMatch(verifiedArtistParts.first);
+    final author = verifiedArtistParts.isNotEmpty
+        ? verifiedArtistParts.join(', ')
+        : (fallbackArtistParts.isNotEmpty
+              ? fallbackArtistParts.join(', ')
+              : 'Music Artist');
 
     return FallbackYouTubeVideo(
       videoId: vid,
       title: title,
       author: author,
       channelId: channelId,
-      thumbnailUrl: 'https://img.youtube.com/vi/$vid/mqdefault.jpg',
+      thumbnailUrl: 'https://img.youtube.com/vi/$vid/hqdefault.jpg',
       duration: duration,
+      isVerifiedArtist: isVerified,
     );
   }
 

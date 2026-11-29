@@ -10,7 +10,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/config/app_config.dart';
 import '../../../data/models/music_source.dart';
-import '../../../data/models/search_models.dart';
 import '../../../data/models/track.dart';
 import '../../../data/providers/youtube_provider.dart';
 import '../../../data/providers/youtube_stream_resolver.dart';
@@ -155,8 +154,9 @@ bool _matchesSeedArtist(String candidateArtist, String seedArtist) {
   return c == s || c.contains(s) || s.contains(c);
 }
 
-/// Fetches a randomized, alternating mix of same-artist tracks and related
-/// other-artist songs when the playback queue approaches its end.
+/// Fetches a vibe-matched, collaborative-filtering radio queue using YouTube
+/// Music's real "Up Next" graph (`RDAMVM`), strict official-artist verification,
+/// skip penalties, and Spotify-style diversity + exploration spacing.
 final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
   return ({
     required PlayableItem seed,
@@ -164,15 +164,70 @@ final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
   }) async {
     final rng = Random();
     final seen = Set<String>.from(excludeKeys);
-    final pool = <PlayableItem>[];
+    final rawArtist = seed.artist
+        .split(
+          RegExp(r'\s+(?:ft\.?|feat\.?|featuring)\s+', caseSensitive: false),
+        )
+        .first
+        .split(',')
+        .first
+        .trim();
 
-    void collect(PlayableItem candidate) {
+    final isTestEnv =
+        kIsWeb || Platform.environment.containsKey('FLUTTER_TEST');
+    final resolver = ref.read(youtubeStreamResolverServiceProvider);
+    final langPref = ref.read(settingsPreferencesProvider).preferredLanguage;
+    final countryCode = langPref == MuseMusicLanguagePref.hindi ? 'IN' : 'US';
+    final library =
+        ref.read(libraryControllerProvider).value ?? const LibrarySnapshot();
+    final skippedIds = library.history
+        .where((e) => e.skipped)
+        .map((e) => e.track.id)
+        .toSet();
+    final skippedArtists = library.history
+        .where((e) => e.skipped)
+        .map((e) => e.track.artistName.trim().toLowerCase())
+        .toSet();
+    final likedArtists = library.likedTracks
+        .map((e) => e.track.artistName.trim().toLowerCase())
+        .toSet();
+
+    // Detect session vibe keywords (Lo-Fi, Chill, EDM, Acoustic, Hindi, etc.)
+    // dynamically from the seed track itself — never from hardcoded artist names.
+    final seedText =
+        '${seed.title.toLowerCase()} ${seed.artist.toLowerCase()} ${seed.genres.join(' ').toLowerCase()}';
+    final isLofiVibe =
+        seedText.contains('lofi') ||
+        seedText.contains('lo-fi') ||
+        seedText.contains('chill') ||
+        seedText.contains('study') ||
+        seedText.contains('ambient') ||
+        seedText.contains('sleep');
+    final isElectroVibe =
+        seedText.contains('electro') ||
+        seedText.contains('edm') ||
+        seedText.contains('house') ||
+        seedText.contains('synth') ||
+        seedText.contains('techno') ||
+        seedText.contains('trance') ||
+        seedText.contains('dance');
+
+    final scoredCandidates = <({PlayableItem item, double score})>[];
+
+    void collect(PlayableItem candidate, {required double baseScore}) {
       if (!candidate.isPlayable || candidate.isLiveStream) return;
       if (_isRemixOrCloneVariant(candidate.title, seed)) return;
+      if (skippedIds.contains(candidate.id)) return;
+      if (YouTubeStreamResolver.isNonSongOrClipSpam(
+        candidate.title,
+        candidate.artist,
+        duration: candidate.duration,
+      )) {
+        return;
+      }
 
       final norm = _normalizedSongKey(candidate.title, candidate.artist);
       final vid = candidate.youtubeVideoId;
-
       if (seen.contains(candidate.id) ||
           seen.contains(norm) ||
           (vid != null && vid.isNotEmpty && seen.contains(vid))) {
@@ -183,120 +238,165 @@ final infiniteQueueFetcherProvider = Provider<InfiniteQueueFetcher>((ref) {
         ..add(candidate.id)
         ..add(norm);
       if (vid != null && vid.isNotEmpty) seen.add(vid);
-      pool.add(candidate);
+
+      var score = baseScore;
+      final candArtistLower = candidate.artist.trim().toLowerCase();
+      final candText =
+          '${candidate.title.toLowerCase()} $candArtistLower ${candidate.genres.join(' ').toLowerCase()}';
+
+      if (skippedArtists.contains(candArtistLower)) score -= 2.5;
+      if (likedArtists.contains(candArtistLower)) score += 1.2;
+      if (_matchesSeedArtist(candidate.artist, rawArtist)) {
+        // Keep ~1-2 tracks from seed artist in the batch, not a wall of repeats.
+        score += 0.6;
+      }
+      if (isLofiVibe &&
+          (candText.contains('lofi') ||
+              candText.contains('lo-fi') ||
+              candText.contains('chill') ||
+              candText.contains('ambient') ||
+              candText.contains('beats'))) {
+        score += 1.8;
+      }
+      if (isElectroVibe &&
+          (candText.contains('electro') ||
+              candText.contains('edm') ||
+              candText.contains('house') ||
+              candText.contains('synth') ||
+              candText.contains('remix'))) {
+        score += 1.4;
+      }
+      // Gentle exploration tie-breaker so successive fetches vary naturally.
+      score += rng.nextDouble() * 0.45;
+      scoredCandidates.add((item: candidate, score: score));
     }
 
-    // 1. Collect locally scored matches from Home + Library (zero API quota).
-    try {
-      final recs = ref.read(recommendationsProvider);
-      for (final ranked in recs.rankedTracks) {
-        if (!ranked.track.isPlayable) continue;
-        collect(PlayableItem.fromTrack(ranked.track));
-      }
-    } catch (_) {}
+    PlayableItem itemFromFallback(
+      FallbackYouTubeVideo v, {
+      List<String> inheritedGenres = const [],
+    }) {
+      return PlayableItem(
+        id: 'yt_vid_${v.videoId}',
+        title: v.title,
+        artist: v.author,
+        providerType: MusicProviderType.youtube,
+        availability: PlaybackAvailability.embeddedPlayer,
+        accentColor: MusicProviderType.youtube.accentColor,
+        duration: v.duration,
+        artworkUrl: v.thumbnailUrl,
+        youtubeVideoId: v.videoId,
+        externalUrl: 'https://www.youtube.com/watch?v=${v.videoId}',
+        genres: inheritedGenres.isNotEmpty ? inheritedGenres : seed.genres,
+        supportsBackgroundPlayback: false,
+      );
+    }
 
-    final rawArtist = seed.artist
-        .split(
-          RegExp(r'\s+(?:ft\.?|feat\.?|featuring)\s+', caseSensitive: false),
-        )
-        .first
-        .split(',')
-        .first
-        .trim();
-
-    // 2. Fetch fresh full-length songs via YouTube API (no iTunes previews).
-    if (!kIsWeb && !Platform.environment.containsKey('FLUTTER_TEST')) {
-      final config = ref.read(museConfigProvider).value ?? const MuseConfig();
-      final http = ref.read(museHttpClientProvider);
-      if (config.hasYoutubeKey &&
-          !YouTubeProvider.isKeyInCooldown(config.youtubeApiKey) &&
-          pool.length < 18) {
+    if (!isTestEnv) {
+      // Stage 1: Anchor onto a YouTube Music videoId even when started from
+      // local audio / another provider.
+      var seedVideoId = seed.youtubeVideoId;
+      if (seedVideoId == null || seedVideoId.isEmpty) {
         try {
-          final yt = YouTubeProvider(
-            httpClient: http,
-            apiKey: config.youtubeApiKey,
+          final anchor = await resolver.searchVideos(
+            '${seed.artist} ${seed.title}'.trim(),
+            limit: 3,
           );
-          final genreSeed = seed.genres.isNotEmpty ? seed.genres.first : 'Pop';
-          final queryText = rawArtist.isNotEmpty
-              ? '$rawArtist $genreSeed official audio'
-              : '$genreSeed popular original hit songs official audio';
-
-          final outcome = await yt.search(
-            SearchQuery(
-              text: queryText,
-              entityType: SearchEntityType.tracks,
-              limitPerProvider: 20,
-            ),
-            skipDurationsLookup: true,
-          );
-          for (final track in outcome.tracks) {
-            collect(PlayableItem.fromTrack(track));
+          if (anchor.isNotEmpty) {
+            seedVideoId = anchor.first.videoId;
           }
         } catch (_) {}
       }
-    }
 
-    if (pool.isEmpty) return const [];
-
-    // Split into same-artist and other-artist pools, shuffle randomly, and
-    // interleave with alternating counts (no hard 2-track cap per artist).
-    final sameArtist = <PlayableItem>[];
-    final byOtherArtist = <String, List<PlayableItem>>{};
-    for (final item in pool) {
-      if (_matchesSeedArtist(item.artist, rawArtist)) {
-        sameArtist.add(item);
-      } else {
-        final key = item.artist.trim().toLowerCase().isNotEmpty
-            ? item.artist.trim().toLowerCase()
-            : item.id;
-        byOtherArtist.putIfAbsent(key, () => []).add(item);
+      // Stage 2: Real YouTube Music "Up Next" collaborative-filtering Radio!
+      if (seedVideoId != null && seedVideoId.isNotEmpty) {
+        try {
+          final radioHits = await resolver.fetchUpNextRadio(
+            seedVideoId,
+            limit: 35,
+            countryCode: countryCode,
+            preferVerifiedArtists: true,
+          );
+          for (int i = 0; i < radioHits.length; i++) {
+            final rankScore = 4.0 - (i * 0.06);
+            collect(itemFromFallback(radioHits[i]), baseScore: rankScore);
+          }
+        } catch (_) {}
       }
-    }
 
-    sameArtist.shuffle(rng);
-    for (final list in byOtherArtist.values) {
-      list.shuffle(rng);
-    }
-
-    // Flatten other-artist tracks in randomized round-robin order so no single
-    // singer clusters back-to-back while keeping any count available.
-    final otherKeys = byOtherArtist.keys.toList()..shuffle(rng);
-    final otherInterleaved = <PlayableItem>[];
-    var added = true;
-    while (added) {
-      added = false;
-      for (final k in otherKeys) {
-        final bucket = byOtherArtist[k]!;
-        if (bucket.isNotEmpty) {
-          otherInterleaved.add(bucket.removeLast());
-          added = true;
+      // Stage 3: Vibe-matched fallback expansion via YouTube Music verified
+      // songs (zero API key needed) if Radio returned fewer than 10 new tracks.
+      if (scoredCandidates.length < 10) {
+        final genreToken = seed.genres.isNotEmpty ? seed.genres.first : '';
+        final fallbackQuery = isLofiVibe
+            ? '$rawArtist lofi chill beats'
+            : isElectroVibe
+            ? '$rawArtist electronic dance music'
+            : '$rawArtist $genreToken'.trim();
+        if (fallbackQuery.isNotEmpty) {
+          try {
+            final musicHits = await resolver.searchVideos(
+              fallbackQuery,
+              limit: 20,
+            );
+            final verifiedHits = musicHits.where((v) => v.isVerifiedArtist);
+            final useHits = verifiedHits.isNotEmpty ? verifiedHits : musicHits;
+            for (final hit in useHits) {
+              collect(itemFromFallback(hit), baseScore: 2.2);
+            }
+          } catch (_) {}
         }
       }
     }
 
-    final result = <PlayableItem>[];
-    var sameIdx = 0;
-    var otherIdx = 0;
-    // Randomly alternate between 1..2 other-artist songs and 1 same-artist song.
-    var otherStreakTarget = otherInterleaved.isNotEmpty
-        ? 1 + rng.nextInt(2)
-        : 0;
-    var otherStreak = 0;
+    // Stage 4: Offline / FLUTTER_TEST local fallback ONLY when live radio is
+    // unavailable (never dumps unrelated Home songs over live Radio).
+    if (scoredCandidates.isEmpty) {
+      try {
+        final recs = ref.read(recommendationsProvider);
+        for (final ranked in recs.rankedTracks) {
+          if (!ranked.track.isPlayable) continue;
+          collect(PlayableItem.fromTrack(ranked.track), baseScore: 1.0);
+        }
+      } catch (_) {}
+    }
 
-    while (result.length < 12 &&
-        (sameIdx < sameArtist.length || otherIdx < otherInterleaved.length)) {
-      final pickSame =
-          sameIdx < sameArtist.length &&
-          (otherIdx >= otherInterleaved.length ||
-              otherStreak >= otherStreakTarget);
-      if (pickSame) {
-        result.add(sameArtist[sameIdx++]);
-        otherStreak = 0;
-        otherStreakTarget = 1 + rng.nextInt(2);
-      } else if (otherIdx < otherInterleaved.length) {
-        result.add(otherInterleaved[otherIdx++]);
-        otherStreak++;
+    if (scoredCandidates.isEmpty) return const [];
+
+    scoredCandidates.sort((a, b) => b.score.compareTo(a.score));
+
+    // Spotify-style spacing: enforce artist diversity so consecutive tracks are
+    // never by the same artist when multiple artists exist, capping repeats.
+    final result = <PlayableItem>[];
+    final artistCounts = <String, int>{};
+    final pool = List<({PlayableItem item, double score})>.from(
+      scoredCandidates,
+    );
+
+    while (result.length < 15 && pool.isNotEmpty) {
+      int chosenIdx = -1;
+      final lastArtist = result.isNotEmpty
+          ? result.last.artist.trim().toLowerCase()
+          : '';
+      final prevArtist = result.length >= 2
+          ? result[result.length - 2].artist.trim().toLowerCase()
+          : '';
+
+      for (int i = 0; i < pool.length; i++) {
+        final cand = pool[i].item;
+        final aKey = cand.artist.trim().toLowerCase();
+        if ((artistCounts[aKey] ?? 0) >= 3) continue;
+        if (aKey.isNotEmpty && (aKey == lastArtist || aKey == prevArtist)) {
+          continue;
+        }
+        chosenIdx = i;
+        break;
       }
+
+      chosenIdx = chosenIdx >= 0 ? chosenIdx : 0;
+      final picked = pool.removeAt(chosenIdx).item;
+      final aKey = picked.artist.trim().toLowerCase();
+      artistCounts[aKey] = (artistCounts[aKey] ?? 0) + 1;
+      result.add(picked);
     }
 
     return result;
@@ -1543,14 +1643,31 @@ class PlayerNotifier extends Notifier<PlayerState> {
   Future<int> loadMoreQueueTracks({bool force = false}) =>
       _fetchAndAppendInfiniteQueue(force: force);
 
+  int _queueExtendHop = 0;
+
   Future<int> _fetchAndAppendInfiniteQueue({bool force = false}) async {
-    final seed = state.currentItem;
+    final current = state.currentItem;
     if (_disposed ||
-        seed == null ||
-        seed.isLiveStream ||
+        current == null ||
+        current.isLiveStream ||
         (!force && !state.infiniteQueueEnabled) ||
         _fetchingInfiniteQueue) {
       return 0;
+    }
+
+    // When extending an already-populated queue (especially via "Add More"),
+    // walk forward from the tail of the queue so successive taps explore new
+    // collaborative-filtering neighbors rather than exhausting the first seed.
+    PlayableItem seed = current;
+    if (state.queue.length >= 6 || force && state.queue.length > 1) {
+      final tailCandidates = state.queue.reversed
+          .where((q) => !q.isLiveStream)
+          .take(4)
+          .toList();
+      if (tailCandidates.isNotEmpty) {
+        seed = tailCandidates[_queueExtendHop % tailCandidates.length];
+        _queueExtendHop++;
+      }
     }
 
     _fetchingInfiniteQueue = true;
@@ -1560,10 +1677,16 @@ class PlayerNotifier extends Notifier<PlayerState> {
 
     try {
       final excludeKeys = _buildQueueExcludeKeys();
-      final fetched = await ref.read(infiniteQueueFetcherProvider)(
+      var fetched = await ref.read(infiniteQueueFetcherProvider)(
         seed: seed,
         excludeKeys: excludeKeys,
       );
+      if (!_disposed && fetched.isEmpty && seed.id != current.id) {
+        fetched = await ref.read(infiniteQueueFetcherProvider)(
+          seed: current,
+          excludeKeys: excludeKeys,
+        );
+      }
       if (_disposed || fetched.isEmpty) return 0;
 
       // Re-check against latest queue in case user reordered or added items.

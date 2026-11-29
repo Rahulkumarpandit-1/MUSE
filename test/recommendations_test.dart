@@ -309,7 +309,7 @@ void main() {
             .where((m) => m.id == 'rec_top_artist_auto')
             .firstOrNull;
         expect(autoMix, isNotNull);
-        expect(autoMix!.title, 'The Weeknd Heavy Rotation');
+        expect(autoMix!.title, 'The Weeknd & R&B Mix');
         expect(
           autoMix.tracks.map((t) => t.id),
           containsAll(['a1', 'a2', 'f1']),

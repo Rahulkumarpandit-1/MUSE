@@ -172,15 +172,22 @@ class HomeScreen extends ConsumerWidget {
     }
 
     Future<void> playRealTrack(Track track, {List<Track>? customQueue}) async {
-      final pool = customQueue ?? playableLiveTracks;
-      final queue = pool
-          .where((t) => t.isPlayable)
-          .map(PlayableItem.fromTrack)
-          .toList();
       final item = PlayableItem.fromTrack(track);
-      if (!queue.any((q) => q.id == item.id)) {
-        queue.insert(0, item);
-      }
+      // When tapping a standalone song on Home (no playlist/album queue), start
+      // with just that song so MUSE's Radio engine immediately fills the queue
+      // with vibe-matched official tracks instead of a fixed Home list.
+      final queue = customQueue != null
+          ? (() {
+              final q = customQueue
+                  .where((t) => t.isPlayable)
+                  .map(PlayableItem.fromTrack)
+                  .toList();
+              if (!q.any((entry) => entry.id == item.id)) {
+                q.insert(0, item);
+              }
+              return q;
+            })()
+          : <PlayableItem>[item];
       await playerNotifier.playItem(item, queue: queue);
       final openOnPlay = ref.read(settingsPreferencesProvider).openPlayerOnPlay;
       final isEmbeddedYt =
@@ -663,7 +670,7 @@ class HomeScreen extends ConsumerWidget {
                                 title:
                                     'For Your Vibe · ${homeDiscovery.activeInterestArtist ?? "Featured"}',
                                 subtitle:
-                                    'Artist & interest spotlight · Pull down to rotate',
+                                    'Tailored dynamically to what you play most',
                                 actionLabel: 'Play Mix',
                                 onAction: () {
                                   final q = homeDiscovery.interestArtistTracks
@@ -897,16 +904,7 @@ class HomeScreen extends ConsumerWidget {
                                             .accentColor ??
                                         MuseColors.primary,
                                     imageUrl: track.artworkUrl,
-                                    onTap: () {
-                                      final queue = recentRealTracks
-                                          .where((t) => t.isPlayable)
-                                          .map(PlayableItem.fromTrack)
-                                          .toList();
-                                      playerNotifier.playItem(
-                                        PlayableItem.fromTrack(track),
-                                        queue: queue,
-                                      );
-                                    },
+                                    onTap: () => playRealTrack(track),
                                   );
                                 },
                               )
