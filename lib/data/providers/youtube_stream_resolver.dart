@@ -620,6 +620,28 @@ class YouTubeStreamResolver {
     }
   }
 
+  String _extractBestArtworkUrl(Map<String, dynamic> node, String videoId) {
+    final thumbs =
+        node['thumbnail']?['musicThumbnailRenderer']?['thumbnail']?['thumbnails'] ??
+        node['thumbnail']?['thumbnails'] ??
+        node['thumbnailRenderer']?['musicThumbnailRenderer']?['thumbnail']?['thumbnails'];
+    if (thumbs is List && thumbs.isNotEmpty) {
+      for (final raw in thumbs.reversed) {
+        if (raw is Map) {
+          final url = (raw['url'] as String?)?.trim() ?? '';
+          if (url.isNotEmpty) {
+            if (url.contains('lh3.googleusercontent.com') &&
+                url.contains('=w')) {
+              return url.replaceAll(RegExp(r'=w\d+-h\d+'), '=w544-h544');
+            }
+            return url;
+          }
+        }
+      }
+    }
+    return 'https://img.youtube.com/vi/$videoId/mqdefault.jpg';
+  }
+
   FallbackYouTubeVideo? _parsePlaylistPanelVideoRenderer(
     Map<String, dynamic> panel,
   ) {
@@ -688,7 +710,7 @@ class YouTubeStreamResolver {
       title: title,
       author: author,
       channelId: channelId,
-      thumbnailUrl: 'https://img.youtube.com/vi/$vid/hqdefault.jpg',
+      thumbnailUrl: _extractBestArtworkUrl(panel, vid),
       duration: duration,
       isVerifiedArtist: isVerified,
     );
@@ -743,7 +765,7 @@ class YouTubeStreamResolver {
       title: title,
       author: verifiedArtists.join(', '),
       channelId: channelId,
-      thumbnailUrl: 'https://img.youtube.com/vi/$vid/hqdefault.jpg',
+      thumbnailUrl: _extractBestArtworkUrl(item, vid),
       isVerifiedArtist: true,
     );
   }
@@ -906,7 +928,7 @@ class YouTubeStreamResolver {
       title: title,
       author: author,
       channelId: channelId,
-      thumbnailUrl: 'https://img.youtube.com/vi/$vid/hqdefault.jpg',
+      thumbnailUrl: _extractBestArtworkUrl(renderer, vid),
       duration: duration,
       isVerifiedArtist: isVerified,
     );

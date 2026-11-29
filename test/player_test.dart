@@ -952,6 +952,10 @@ void main() {
         final req1 = await client.getUrl(proxied);
         final res1 = await req1.close();
         expect(res1.statusCode, HttpStatus.ok);
+        expect(
+          res1.headers.value(HttpHeaders.connectionHeader)?.toLowerCase(),
+          'close',
+        );
         final bytes1 = await res1.expand((e) => e).toList();
         expect(bytes1, payload);
 

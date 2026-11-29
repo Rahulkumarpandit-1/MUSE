@@ -134,13 +134,13 @@ void main() {
 
     // Scroll back up to genre filter chips before toggling filter.
     await tester.scrollUntilVisible(
-      find.widgetWithText(ChoiceChip, 'R&B'),
+      find.byKey(const ValueKey('home_filter_R&B')),
       -250,
       scrollable: find.byType(Scrollable).first,
     );
 
     // Selecting a Home filter chip updates the visible tracks.
-    await tester.tap(find.widgetWithText(ChoiceChip, 'R&B'));
+    await tester.tap(find.byKey(const ValueKey('home_filter_R&B')));
     await tester.pumpAndSettle();
 
     // Scroll down to Recommended Tracks inside Home's CustomScrollView.

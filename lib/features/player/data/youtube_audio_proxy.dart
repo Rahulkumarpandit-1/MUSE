@@ -134,8 +134,10 @@ class YouTubeAudioProxy {
     _starting = completer.future;
     try {
       _httpClient ??= HttpClient()
-        ..connectionTimeout = const Duration(seconds: 10);
+        ..connectionTimeout = const Duration(seconds: 12)
+        ..idleTimeout = const Duration(seconds: 20);
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.idleTimeout = const Duration(minutes: 5);
       _server = server;
       unawaited(_serveRequests(server));
       completer.complete();
@@ -208,6 +210,10 @@ class YouTubeAudioProxy {
       req.response.statusCode = rangeHeader != null
           ? HttpStatus.partialContent
           : HttpStatus.ok;
+      // Disable HTTP/1.1 keep-alive on loopback responses so Android OkHttp's
+      // connection pool never reuses a half-closed socket (`EOFException`).
+      req.response.persistentConnection = false;
+      req.response.headers.set(HttpHeaders.connectionHeader, 'close');
       req.response.headers.set(
         HttpHeaders.contentTypeHeader,
         entry.contentType,
@@ -277,6 +283,14 @@ class YouTubeAudioProxy {
         activeUpSub = null;
 
         if (clientClosed || received == 0) break;
+        if (!clientClosed) {
+          try {
+            await req.response.flush();
+          } catch (_) {
+            clientClosed = true;
+            break;
+          }
+        }
         cursor += received;
         if (entry.totalBytes != null && cursor >= entry.totalBytes!) break;
       }
@@ -295,26 +309,36 @@ class YouTubeAudioProxy {
     final client = _httpClient;
     if (client == null) return null;
 
-    for (final withYoutubeUa in [false, true]) {
+    // Try default client + YouTube Android UA, with one fresh-socket retry on
+    // transient mobile-network drops so mid-song chunks never terminate early.
+    const attempts = [
+      (ytUa: false, closeSocket: false),
+      (ytUa: true, closeSocket: false),
+      (ytUa: true, closeSocket: true),
+    ];
+    for (final attempt in attempts) {
       try {
         final req = await client
             .getUrl(uri)
-            .timeout(const Duration(seconds: 10));
-        if (withYoutubeUa) {
+            .timeout(const Duration(seconds: 12));
+        if (attempt.closeSocket) {
+          req.persistentConnection = false;
+        }
+        if (attempt.ytUa) {
           req.headers.set(HttpHeaders.userAgentHeader, _youtubeUserAgent);
         }
         req.headers.set(HttpHeaders.rangeHeader, 'bytes=$start-$end');
-        final res = await req.close().timeout(const Duration(seconds: 10));
+        final res = await req.close().timeout(const Duration(seconds: 12));
         if (res.statusCode == HttpStatus.partialContent ||
             res.statusCode == HttpStatus.ok) {
           return res;
         }
         await res.drain<void>();
-        if (res.statusCode != HttpStatus.forbidden) {
+        if (res.statusCode != HttpStatus.forbidden && res.statusCode < 500) {
           return null;
         }
       } catch (_) {
-        if (withYoutubeUa) return null;
+        // Continue to next retry attempt on transient socket/timeout errors.
       }
     }
     return null;

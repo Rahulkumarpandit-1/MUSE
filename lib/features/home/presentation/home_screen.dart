@@ -396,17 +396,19 @@ class HomeScreen extends ConsumerWidget {
         );
     }
 
+    final langPref = ref.watch(
+      settingsPreferencesProvider.select((s) => s.preferredLanguage),
+    );
     final dynamicInterests = <String>{
-      'Electro',
-      'English',
-      ...recommendations.profile.topArtists.take(2),
+      if (selectedFilter != 'All' && selectedFilter != 'Global Top')
+        selectedFilter
+      else if (langPref == MuseMusicLanguagePref.hindi)
+        'Bollywood'
+      else
+        'Discover',
+      ...recommendations.profile.topArtists.take(3),
       ...recommendations.profile.topGenres
-          .where(
-            (g) =>
-                g.toLowerCase() != 'electronic' &&
-                g.toLowerCase() != 'electro' &&
-                g.toLowerCase() != 'english',
-          )
+          .where((g) => g.toLowerCase() != selectedFilter.toLowerCase())
           .take(2),
     }.toList();
 
@@ -448,14 +450,34 @@ class HomeScreen extends ConsumerWidget {
     final topPickPool = <Track>[];
     final seenPickKeys = <String>{};
     final seenPickArtists = <String>{};
+    final isCategoryFiltered =
+        selectedFilter != 'All' && selectedFilter != 'Global Top';
+    final lowerSelectedFilter = selectedFilter.toLowerCase();
+    bool matchesSelectedFilter(Track t) {
+      if (!isCategoryFiltered) return true;
+      if (t.genres.any((g) => g.toLowerCase().contains(lowerSelectedFilter))) {
+        return true;
+      }
+      if (lowerSelectedFilter == 'bollywood' &&
+          (t.language?.toLowerCase().contains('hindi') ?? false)) {
+        return true;
+      }
+      return false;
+    }
+
     final allCandidatePicks = <Track>[
       ...playableLiveTracks,
       ...homeDiscovery.interestArtistTracks,
-      ...recommendations.rankedTracks.map((r) => r.track),
-      ...chartTopSongs,
-      ...chartElectroSongs,
-      ...recentRealTracks,
-      ...libSnapshot.likedTracks.map((e) => e.track),
+      ...recommendations.rankedTracks
+          .map((r) => r.track)
+          .where(matchesSelectedFilter),
+      if (!isCategoryFiltered) ...chartTopSongs,
+      if (!isCategoryFiltered || lowerSelectedFilter.contains('electro'))
+        ...chartElectroSongs,
+      ...recentRealTracks.where(matchesSelectedFilter),
+      ...libSnapshot.likedTracks
+          .map((e) => e.track)
+          .where(matchesSelectedFilter),
     ];
     // Pass 1: strictly 1 track per singer so Quick Picks stays diverse and
     // rotates immediately whenever Home live tracks refresh.
@@ -684,7 +706,7 @@ class HomeScreen extends ConsumerWidget {
                               ),
                               const SizedBox(height: MuseSpacing.md),
                               SizedBox(
-                                height: 196,
+                                height: 214,
                                 child: ListView.separated(
                                   scrollDirection: Axis.horizontal,
                                   itemCount: homeDiscovery.interestArtistTracks
@@ -768,7 +790,7 @@ class HomeScreen extends ConsumerWidget {
                                     ),
                                     const SizedBox(height: MuseSpacing.md),
                                     SizedBox(
-                                      height: 196,
+                                      height: 214,
                                       child: ListView.separated(
                                         scrollDirection: Axis.horizontal,
                                         itemCount: chartElectroSongs
@@ -1129,7 +1151,7 @@ class HomeScreen extends ConsumerWidget {
                             const SizedBox(height: MuseSpacing.md),
                             if (liveArtists.isNotEmpty)
                               SizedBox(
-                                height: 196,
+                                height: 214,
                                 child: ListView.separated(
                                   scrollDirection: Axis.horizontal,
                                   itemCount: liveArtists.length,
@@ -1156,7 +1178,7 @@ class HomeScreen extends ConsumerWidget {
                               )
                             else
                               SizedBox(
-                                height: 196,
+                                height: 214,
                                 child: ListView.separated(
                                   scrollDirection: Axis.horizontal,
                                   itemCount:
@@ -1383,7 +1405,7 @@ class _PlaySomethingCard extends StatelessWidget {
           if (interests.isNotEmpty) ...[
             const SizedBox(height: MuseSpacing.sm + 2),
             SizedBox(
-              height: 32,
+              height: 36,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: interests.length,
@@ -1391,29 +1413,43 @@ class _PlaySomethingCard extends StatelessWidget {
                     const SizedBox(width: MuseSpacing.xs + 2),
                 itemBuilder: (_, i) {
                   final interest = interests[i];
-                  return ActionChip(
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    backgroundColor: const Color(0xFF1E202C),
-                    side: BorderSide(color: primary.withValues(alpha: 0.30)),
-                    shape: const RoundedRectangleBorder(
+                  final icon = interest.toLowerCase().contains('electro')
+                      ? Icons.bolt_rounded
+                      : Icons.explore_outlined;
+                  return Material(
+                    color: Colors.transparent,
+                    child: InkWell(
                       borderRadius: MuseSpacing.borderRadiusRound,
-                    ),
-                    avatar: Icon(
-                      interest.toLowerCase() == 'electro'
-                          ? Icons.bolt_rounded
-                          : Icons.explore_outlined,
-                      size: 14,
-                      color: primaryLight,
-                    ),
-                    label: Text(
-                      interest,
-                      style: textTheme.labelSmall?.copyWith(
-                        color: MuseColors.textPrimary,
+                      onTap: () => onSelectInterest(interest),
+                      child: Ink(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF1E202C),
+                          borderRadius: MuseSpacing.borderRadiusRound,
+                          border: Border.all(
+                            color: primary.withValues(alpha: 0.32),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(icon, size: 14, color: primaryLight),
+                            const SizedBox(width: 6),
+                            Text(
+                              interest,
+                              maxLines: 1,
+                              softWrap: false,
+                              style: textTheme.labelSmall?.copyWith(
+                                color: MuseColors.textPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    onPressed: () => onSelectInterest(interest),
                   );
                 },
               ),
@@ -1647,7 +1683,7 @@ class _FilterChipBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 36,
+      height: 40,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: MockHomeCatalog.discoveryFilters.length,
@@ -1656,24 +1692,42 @@ class _FilterChipBar extends StatelessWidget {
           final filter = MockHomeCatalog.discoveryFilters[index];
           final selected = filter == selectedFilter;
 
-          return ChoiceChip(
-            label: Text(filter),
-            selected: selected,
-            onSelected: (_) => onSelect(filter),
-            selectedColor: context.musePrimaryContainer,
-            backgroundColor: MuseColors.surfaceVariant,
-            side: BorderSide(
-              color: selected ? context.musePrimary : MuseColors.borderSubtle,
-            ),
-            labelStyle: Theme.of(context).textTheme.labelMedium?.copyWith(
-              color: selected
-                  ? context.musePrimaryLight
-                  : MuseColors.textSecondary,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            ),
-            showCheckmark: false,
-            shape: const RoundedRectangleBorder(
+          return Material(
+            key: ValueKey('home_filter_$filter'),
+            color: Colors.transparent,
+            child: InkWell(
               borderRadius: MuseSpacing.borderRadiusRound,
+              onTap: () => onSelect(filter),
+              child: Ink(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? context.musePrimaryContainer
+                      : MuseColors.surfaceVariant,
+                  borderRadius: MuseSpacing.borderRadiusRound,
+                  border: Border.all(
+                    color: selected
+                        ? context.musePrimary
+                        : MuseColors.borderSubtle,
+                  ),
+                ),
+                child: Center(
+                  child: Text(
+                    filter,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: selected
+                          ? context.musePrimaryLight
+                          : MuseColors.textSecondary,
+                      fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+              ),
             ),
           );
         },

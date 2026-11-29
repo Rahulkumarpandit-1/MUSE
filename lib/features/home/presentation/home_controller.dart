@@ -97,12 +97,13 @@ class HomeDiscoveryState {
 /// configured Music API key (YouTube Data API v3), keeping search focused on
 /// official songs and deriving popular artists & releases from those results.
 class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
-  static const String _cachePrefix = 'muse_home_cache_v4_';
+  static const String _cachePrefix = 'muse_home_cache_v5_';
   static const Duration _diskCacheTtl = Duration(minutes: 30);
 
   bool _disposed = false;
   int _seq = 0;
   int _refreshNonce = 0;
+  String _lastLoadedFilter = 'All';
 
   String _cacheKey(String filter, MuseMusicLanguagePref lang) =>
       '$_cachePrefix${lang.id}_${filter.toLowerCase()}';
@@ -152,8 +153,14 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
       }
     }
 
+    final filterChanged =
+        filter.toLowerCase() != _lastLoadedFilter.toLowerCase();
+    _lastLoadedFilter = filter;
     state = state.copyWith(
       isLoading: true,
+      liveTracks: filterChanged ? const [] : null,
+      interestArtistTracks: filterChanged ? const [] : null,
+      activeInterestArtist: filterChanged ? '' : null,
       clearError: true,
       clearYoutubeWarning: true,
     );
@@ -214,9 +221,17 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
         interestSubjects.insert(0, filter);
       }
 
+      final lowerFilter = filter.toLowerCase();
+      final isExplicitFilter =
+          lowerFilter != 'all' && lowerFilter != 'global top';
+      final isIndianFilter =
+          lowerFilter == 'bollywood' || lowerFilter == 'punjabi';
       final useHindiFeed =
-          langPref == MuseMusicLanguagePref.hindi ||
-          (langPref == MuseMusicLanguagePref.english && organicallyHindi);
+          isIndianFilter ||
+          (lowerFilter == 'all' &&
+              (langPref == MuseMusicLanguagePref.hindi ||
+                  (langPref == MuseMusicLanguagePref.english &&
+                      organicallyHindi)));
 
       // Pull live daily trending charts (zero hardcoded artist lists!).
       final liveChartEntries =
@@ -224,7 +239,7 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
       if (isLiveAuto) {
         final resolver = YouTubeStreamResolver();
         try {
-          if (langPref == MuseMusicLanguagePref.mixed) {
+          if (langPref == MuseMusicLanguagePref.mixed && !isExplicitFilter) {
             final usCharts = await resolver.fetchLiveChartEntries(
               countryCode: 'us',
               limit: 10,
@@ -239,7 +254,7 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
           } else {
             final cc = useHindiFeed ? 'in' : 'us';
             liveChartEntries.addAll(
-              await resolver.fetchLiveChartEntries(countryCode: cc, limit: 15),
+              await resolver.fetchLiveChartEntries(countryCode: cc, limit: 20),
             );
           }
         } catch (_) {
@@ -248,30 +263,54 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
         }
       }
 
-      for (final chart in liveChartEntries) {
-        if (!interestSubjects.any(
-          (s) => s.toLowerCase() == chart.artist.toLowerCase(),
-        )) {
-          interestSubjects.add(chart.artist);
-        }
-      }
-      if (interestSubjects.isEmpty) {
-        interestSubjects.add(
-          filter != 'All'
-              ? filter
-              : (useHindiFeed ? 'Hindi hits' : 'Global top hits'),
-        );
-      }
+      final categoryCharts = isExplicitFilter
+          ? liveChartEntries.where((c) {
+              final g = c.genre.toLowerCase();
+              if (lowerFilter == 'bollywood') {
+                return g.contains('bollywood') || g.contains('hindi');
+              }
+              if (lowerFilter == 'punjabi') {
+                return g.contains('punjabi') || g.contains('bhangra');
+              }
+              return g.contains(lowerFilter);
+            }).toList()
+          : liveChartEntries;
 
-      spotlightLabel =
-          interestSubjects[_refreshNonce % interestSubjects.length];
+      if (isExplicitFilter) {
+        interestSubjects
+          ..clear()
+          ..add(filter);
+        for (final chart in categoryCharts) {
+          if (!interestSubjects.any(
+            (s) => s.toLowerCase() == chart.artist.toLowerCase(),
+          )) {
+            interestSubjects.add(chart.artist);
+          }
+        }
+        spotlightLabel = categoryCharts.isNotEmpty
+            ? categoryCharts[_refreshNonce % categoryCharts.length].artist
+            : '$filter Essentials';
+      } else {
+        for (final chart in categoryCharts) {
+          if (!interestSubjects.any(
+            (s) => s.toLowerCase() == chart.artist.toLowerCase(),
+          )) {
+            interestSubjects.add(chart.artist);
+          }
+        }
+        if (interestSubjects.isEmpty) {
+          interestSubjects.add(useHindiFeed ? 'Hindi hits' : 'Global top hits');
+        }
+        spotlightLabel =
+            interestSubjects[_refreshNonce % interestSubjects.length];
+      }
 
       final interestQuery = (filter == 'All' && interestSubjects.isNotEmpty)
           ? '${interestSubjects[variant % interestSubjects.length]} official audio'
           : null;
 
-      final chartQuery = liveChartEntries.isNotEmpty
-          ? '${liveChartEntries[variant % liveChartEntries.length].artist} ${liveChartEntries[variant % liveChartEntries.length].title}'
+      final chartQuery = categoryCharts.isNotEmpty
+          ? '${categoryCharts[variant % categoryCharts.length].artist} ${categoryCharts[variant % categoryCharts.length].title}'
           : null;
 
       final q = switch (filter) {
@@ -313,17 +352,21 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
                 _ => 'top global pop R&B hits',
               },
         'Bollywood' =>
-          chartQuery ??
-              switch (variant % 3) {
-                0 => 'top bollywood hindi songs',
-                1 => 'new hindi romantic film songs',
-                _ => 'popular bollywood music hits',
-              },
-        'Punjabi' => switch (variant % 3) {
-          0 => 'top punjabi songs',
-          1 => 'latest punjabi pop hits',
-          _ => 'trending punjabi music',
-        },
+          (categoryCharts.isNotEmpty && variant % 2 == 1)
+              ? '${categoryCharts[variant % categoryCharts.length].artist} ${categoryCharts[variant % categoryCharts.length].title} hindi song'
+              : switch (variant % 3) {
+                  0 => 'top bollywood hindi songs official audio',
+                  1 => 'new hindi bollywood film songs',
+                  _ => 'popular bollywood romantic hits',
+                },
+        'Punjabi' =>
+          (categoryCharts.isNotEmpty && variant % 2 == 1)
+              ? '${categoryCharts[variant % categoryCharts.length].artist} ${categoryCharts[variant % categoryCharts.length].title} punjabi song'
+              : switch (variant % 3) {
+                  0 => 'top punjabi songs official audio',
+                  1 => 'latest punjabi pop hits',
+                  _ => 'trending punjabi music',
+                },
         'English' =>
           chartQuery ??
               switch (variant % 3) {
@@ -359,16 +402,24 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
 
       if (isLiveAuto && spotlightLabel.isNotEmpty) {
         try {
+          final spotlightQuery = isIndianFilter
+              ? '$spotlightLabel $filter hindi song'
+              : (isExplicitFilter
+                    ? '$spotlightLabel $filter song'
+                    : '$spotlightLabel top songs official audio');
           final spotOut = await yt.search(
             SearchQuery(
-              text: '$spotlightLabel top songs official audio',
+              text: spotlightQuery,
               entityType: SearchEntityType.tracks,
               limitPerProvider: 12,
             ),
             skipDurationsLookup: true,
           );
           spotlightSongs = _interleaveByArtist(
-            _annotateGenres(spotOut.tracks, activeFilter: spotlightLabel),
+            _annotateGenres(
+              spotOut.tracks,
+              activeFilter: isExplicitFilter ? filter : spotlightLabel,
+            ),
           );
         } catch (_) {}
       }
@@ -542,21 +593,28 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
     required String activeFilter,
   }) {
     const electroHints = ['electro', 'edm', 'remix', 'synth', 'dance', 'house'];
+    final lowerFilter = activeFilter.toLowerCase();
+    final isCategoryFilter =
+        lowerFilter != 'all' && lowerFilter != 'global top';
+    final inferredLanguage =
+        (lowerFilter == 'bollywood' || lowerFilter == 'punjabi')
+        ? 'Hindi'
+        : null;
     return [
       for (final t in tracks)
-        if (t.genres.isNotEmpty)
-          t
-        else
-          t.copyWith(
-            genres: [
-              if (activeFilter != 'All')
-                activeFilter
-              else if (electroHints.any(t.title.toLowerCase().contains))
-                'Electronic'
-              else
-                'Pop',
-            ],
-          ),
+        t.copyWith(
+          language: t.language ?? inferredLanguage,
+          genres: isCategoryFilter
+              ? {activeFilter, ...t.genres}.toList()
+              : (t.genres.isNotEmpty
+                    ? t.genres
+                    : [
+                        if (electroHints.any(t.title.toLowerCase().contains))
+                          'Electronic'
+                        else
+                          'Pop',
+                      ]),
+        ),
     ];
   }
 
