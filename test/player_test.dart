@@ -971,5 +971,57 @@ void main() {
         expect(upstreamRequests, contains('bytes=400-1023'));
       },
     );
+
+    test(
+      'enriches initial song low-res poster artwork immediately alongside YouTube resolve',
+      () async {
+        final engine = _RecordingAudioEngine();
+        addTearDown(engine.dispose);
+        final enricherCalls = <String>[];
+        final container = ProviderContainer(
+          overrides: [
+            audioEngineProvider.overrideWithValue(engine),
+            youtubeStreamResolverProvider.overrideWithValue(
+              (videoId, {bool retryAlternativeClients = false}) async =>
+                  ResolvedStream(
+                    url: 'https://cdn.example/videoplayback?itag=18',
+                    expiresAt: DateTime.now().add(const Duration(hours: 2)),
+                  ),
+            ),
+            squareArtworkEnricherProvider.overrideWithValue((item) async {
+              enricherCalls.add(item.id);
+              return (
+                artworkUrl: 'https://lh3.googleusercontent.com/hd=w720-h720',
+                albumTitle: 'After Hours',
+                genre: 'Pop',
+              );
+            }),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        const firstTrack = PlayableItem(
+          id: 'yt_vid_4NRXx6U8ABQ',
+          title: 'Blinding Lights',
+          artist: 'The Weeknd',
+          providerType: MusicProviderType.youtube,
+          availability: PlaybackAvailability.embeddedPlayer,
+          accentColor: Colors.red,
+          artworkUrl: 'https://i.ytimg.com/vi/4NRXx6U8ABQ/mqdefault.jpg',
+          youtubeVideoId: '4NRXx6U8ABQ',
+        );
+
+        await container.read(playerProvider.notifier).playItem(firstTrack);
+        await Future<void>.delayed(Duration.zero);
+
+        final current = container.read(playerProvider).currentItem;
+        expect(enricherCalls, ['yt_vid_4NRXx6U8ABQ']);
+        expect(
+          current?.artworkUrl,
+          'https://lh3.googleusercontent.com/hd=w720-h720',
+        );
+        expect(current?.album, 'After Hours');
+      },
+    );
   });
 }

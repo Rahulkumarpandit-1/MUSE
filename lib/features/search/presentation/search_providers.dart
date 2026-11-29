@@ -247,6 +247,7 @@ class SearchNotifier extends Notifier<SearchState> {
         text: trimmed,
         entityType: state.entityFilter,
         enabledProviders: enabled,
+        limitPerProvider: 25,
       );
       final results = await ref
           .read(unifiedSearchRepositoryProvider)

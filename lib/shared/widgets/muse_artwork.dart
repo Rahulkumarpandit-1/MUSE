@@ -35,7 +35,7 @@ class MuseArtwork extends StatelessWidget {
         ? BorderRadius.circular(size)
         : (borderRadius ?? MuseSpacing.borderRadiusMd);
 
-    final memSize = (size * 2.0).round().clamp(72, 600);
+    final memSize = (size * 3.0).round().clamp(96, 1080);
 
     return ClipRRect(
       borderRadius: effectiveRadius,
@@ -50,7 +50,7 @@ class MuseArtwork extends StatelessWidget {
                 memCacheHeight: memSize,
                 fadeInDuration: Duration.zero,
                 fadeOutDuration: Duration.zero,
-                filterQuality: FilterQuality.low,
+                filterQuality: FilterQuality.medium,
                 placeholder: (_, _) => Container(
                   color: accentColor.withValues(alpha: 0.12),
                   child: Icon(

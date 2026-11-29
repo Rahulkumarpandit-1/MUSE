@@ -36,7 +36,7 @@ class SearchQuery {
     required this.text,
     this.entityType = SearchEntityType.all,
     this.enabledProviders,
-    this.limitPerProvider = 10,
+    this.limitPerProvider = 25,
     this.country,
     this.language,
     this.genre,

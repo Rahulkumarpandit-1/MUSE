@@ -221,5 +221,10 @@ void main() {
         expect(await store.loadHistory(), isEmpty);
       },
     );
+
+    test('SearchQuery defaults limitPerProvider to 25 results', () {
+      const q = SearchQuery(text: 'Arijit Singh');
+      expect(q.limitPerProvider, 25);
+    });
   });
 }

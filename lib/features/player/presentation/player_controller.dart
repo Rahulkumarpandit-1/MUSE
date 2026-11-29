@@ -45,8 +45,85 @@ final squareArtworkEnricherProvider =
       Future<({String? artworkUrl, String? albumTitle, String? genre})>
       Function(PlayableItem)
     >((ref) {
-      return (PlayableItem item) async =>
-          (artworkUrl: null, albumTitle: null, genre: null);
+      return (PlayableItem item) async {
+        if (kIsWeb || Platform.environment.containsKey('FLUTTER_TEST')) {
+          return (artworkUrl: null, albumTitle: null, genre: null);
+        }
+        final curArt = (item.artworkUrl ?? '').toLowerCase();
+        final isAlreadyCrisp =
+            (curArt.contains('lh3.googleusercontent.com') &&
+                (curArt.contains('w544') ||
+                    curArt.contains('w720') ||
+                    curArt.contains('w800'))) ||
+            curArt.contains('600x600') ||
+            curArt.contains('maxresdefault');
+        if (isAlreadyCrisp) {
+          return (artworkUrl: null, albumTitle: null, genre: null);
+        }
+
+        // 1. Try YouTube Music (`WEB_REMIX`) for official 1:1 =w720-h720 art.
+        try {
+          final resolver = ref.read(youtubeStreamResolverServiceProvider);
+          final query = '${item.artist} ${item.title}'.trim();
+          if (query.isNotEmpty) {
+            final hits = await resolver
+                .searchVideos(query, limit: 3)
+                .timeout(const Duration(seconds: 4));
+            final cleanTitle = item.title.toLowerCase().split('(').first.trim();
+            for (final hit in hits) {
+              final matchesVid =
+                  item.youtubeVideoId != null &&
+                  hit.videoId == item.youtubeVideoId;
+              final matchesTitle =
+                  cleanTitle.isNotEmpty &&
+                  hit.title.toLowerCase().contains(cleanTitle);
+              if ((matchesVid || matchesTitle) &&
+                  hit.thumbnailUrl.contains('lh3.googleusercontent.com')) {
+                return (
+                  artworkUrl: hit.thumbnailUrl,
+                  albumTitle: null,
+                  genre: null,
+                );
+              }
+            }
+          }
+        } catch (_) {}
+
+        // 2. Fallback to iTunes Search API for crisp 600x600 1:1 studio art.
+        try {
+          final term = '${item.artist} ${item.title}'.trim();
+          if (term.isNotEmpty) {
+            final http = ref.read(museHttpClientProvider);
+            final json = await http
+                .getJsonMap(
+                  Uri.https('itunes.apple.com', '/search', {
+                    'term': term,
+                    'media': 'music',
+                    'entity': 'song',
+                    'limit': '3',
+                  }),
+                  providerName: 'iTunes Artwork',
+                  cacheTtl: const Duration(hours: 6),
+                )
+                .timeout(const Duration(seconds: 4));
+            final results = json['results'];
+            if (results is List && results.isNotEmpty) {
+              final first = results.first;
+              if (first is Map<String, dynamic>) {
+                final raw100 = (first['artworkUrl100'] as String?)?.trim();
+                final hdArt = raw100?.replaceAll('100x100bb', '600x600bb');
+                final album = (first['collectionName'] as String?)?.trim();
+                final genre = (first['primaryGenreName'] as String?)?.trim();
+                if (hdArt != null && hdArt.isNotEmpty) {
+                  return (artworkUrl: hdArt, albumTitle: album, genre: genre);
+                }
+              }
+            }
+          }
+        } catch (_) {}
+
+        return (artworkUrl: null, albumTitle: null, genre: null);
+      };
     });
 
 /// Shared resolver service caching resolved YouTube audio CDN URLs in memory.
@@ -854,6 +931,10 @@ class PlayerNotifier extends Notifier<PlayerState> {
       }
     }
 
+    // Enrich active song's poster immediately in parallel with stream lookup
+    // so the very first track renders sharp 1:1 HD artwork right away.
+    unawaited(_enrichActiveArtwork(item));
+
     // Resolve YouTube tracks to direct audio URLs so just_audio / AudioService
     // handles playback natively in the background with OS lock-screen controls.
     final vid = item.youtubeVideoId;
@@ -872,14 +953,22 @@ class PlayerNotifier extends Notifier<PlayerState> {
       );
       if (_disposed || seq != _playRequestSeq) return;
       if (resolved != null && resolved.url.isNotEmpty) {
-        final directItem = item.copyWith(
+        final current = state.currentItem;
+        final baseItem = (current != null && current.id == item.id)
+            ? current
+            : item;
+        final directItem = baseItem.copyWith(
           availability: PlaybackAvailability.directAudio,
           streamUrl: resolved.url,
           supportsBackgroundPlayback: true,
         );
         item = _replaceActiveQueueItem(directItem, item.id);
       } else if (item.availability != PlaybackAvailability.embeddedPlayer) {
-        item = _replaceActiveQueueItem(_toEmbeddedFallback(item), item.id);
+        final current = state.currentItem;
+        final baseItem = (current != null && current.id == item.id)
+            ? current
+            : item;
+        item = _replaceActiveQueueItem(_toEmbeddedFallback(baseItem), item.id);
       }
     }
 
@@ -912,11 +1001,16 @@ class PlayerNotifier extends Notifier<PlayerState> {
       await _engine.setVolume(state.volume);
       await _engine.loadAndPlay(item);
       if (_disposed || seq != _playRequestSeq) return;
+      final latestBeforePlay = state.currentItem;
+      final PlayableItem activeItem =
+          (latestBeforePlay != null && latestBeforePlay.id == item.id)
+          ? latestBeforePlay
+          : item;
       state = state.copyWith(status: PlaybackStatus.playing);
-      _startHistoryForItem(item);
+      _startHistoryForItem(activeItem);
       unawaited(_persistLastSession());
-      if (item.providerType == MusicProviderType.youtube) {
-        unawaited(_enrichActiveArtwork(item));
+      if (activeItem.providerType == MusicProviderType.youtube) {
+        unawaited(_enrichActiveArtwork(activeItem));
       }
       unawaited(_prefetchUpcomingPreviewTrack());
       unawaited(_maybePrefetchInfiniteQueue());
@@ -934,8 +1028,12 @@ class PlayerNotifier extends Notifier<PlayerState> {
         );
         if (_disposed || seq != _playRequestSeq) return;
         if (retried != null && retried.url.isNotEmpty) {
+          final current = state.currentItem;
+          final baseItem = (current != null && current.id == item.id)
+              ? current
+              : item;
           final retriedItem = _replaceActiveQueueItem(
-            item.copyWith(
+            baseItem.copyWith(
               availability: PlaybackAvailability.directAudio,
               streamUrl: retried.url,
               supportsBackgroundPlayback: true,
@@ -958,8 +1056,12 @@ class PlayerNotifier extends Notifier<PlayerState> {
           }
         }
 
+        final current = state.currentItem;
+        final baseItem = (current != null && current.id == item.id)
+            ? current
+            : item;
         final embeddedItem = _replaceActiveQueueItem(
-          _toEmbeddedFallback(item),
+          _toEmbeddedFallback(baseItem),
           item.id,
         );
         await _activateEmbeddedYoutube(embeddedItem);
@@ -1230,7 +1332,10 @@ class PlayerNotifier extends Notifier<PlayerState> {
       }
 
       final current = state.currentItem;
-      if (current == null || current.id != item.id) return;
+      final sameYoutube =
+          item.youtubeVideoId != null &&
+          current?.youtubeVideoId == item.youtubeVideoId;
+      if (current == null || (current.id != item.id && !sameYoutube)) return;
       final updatedItem = current.copyWith(
         artworkUrl: (newArt != null && newArt.isNotEmpty) ? newArt : null,
         album: (current.album == null || current.album!.isEmpty)

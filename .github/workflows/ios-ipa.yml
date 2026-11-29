@@ -1,0 +1,88 @@
+name: Build iOS IPA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+      - '.github/workflows/ios-ipa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build_ios:
+    name: Build Unsigned iOS IPA
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter SDK
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.44.4'
+          cache: true
+
+      - name: Install Dart dependencies
+        run: flutter pub get
+
+      - name: Generate iOS Runner project
+        run: |
+          flutter create --platforms=ios --org com.muse --project-name muse .
+          git checkout -- lib/ test/ pubspec.yaml
+
+      - name: Configure iOS Info.plist & Deployment Target (Audio + Local Proxy)
+        run: |
+          PLIST="ios/Runner/Info.plist"
+          /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Delete :NSAppTransportSecurity" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$PLIST"
+
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName MUSE" "$PLIST" 2>/dev/null || \
+            /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string MUSE" "$PLIST"
+
+          sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/g' ios/Runner.xcodeproj/project.pbxproj
+          if [ -f ios/Podfile ]; then
+            sed -i '' "s/^# *platform :ios.*/platform :ios, '14.0'/" ios/Podfile
+          fi
+
+      - name: Build unsigned iOS Release app
+        run: |
+          flutter build ios --release --no-codesign
+
+      - name: Package MUSE.ipa
+        run: |
+          mkdir -p build/ios/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          (cd build/ios/ipa && zip -r -y "${{ github.workspace }}/MUSE.ipa" Payload)
+          ls -lh MUSE.ipa
+
+      - name: Upload MUSE.ipa Workflow Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MUSE-iOS-IPA
+          path: MUSE.ipa
+          retention-days: 90
+
+      - name: Publish MUSE.ipa to GitHub Release (ios-latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ios-latest
+          name: MUSE iOS (Unsigned IPA)
+          prerelease: true
+          body: |
+            Unsigned iOS build (`MUSE.ipa`) generated automatically from `${{ github.sha }}`.
+            Install from Windows or macOS onto your iPhone using Sideloadly or AltStore with your Apple ID.
+          files: |
+            MUSE.ipa
+            muse.apk

@@ -705,7 +705,7 @@ class YouTubeStreamResolver {
           if (url.isNotEmpty) {
             if (url.contains('lh3.googleusercontent.com') &&
                 url.contains('=w')) {
-              return url.replaceAll(RegExp(r'=w\d+-h\d+'), '=w544-h544');
+              return url.replaceAll(RegExp(r'=w\d+-h\d+'), '=w720-h720');
             }
             return url;
           }

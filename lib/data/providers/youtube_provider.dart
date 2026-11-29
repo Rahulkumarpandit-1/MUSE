@@ -130,7 +130,7 @@ class YouTubeProvider implements SearchableMusicProvider {
         );
         return _runZeroQuotaFallback(
           searchTerm: searchTerm,
-          limit: query.limitPerProvider.clamp(1, 20),
+          limit: query.limitPerProvider.clamp(1, 30),
           wantsTracks: wantsTracks,
           wantsArtists: wantsArtists,
           includeMixes: includeMixes,
@@ -151,7 +151,7 @@ class YouTubeProvider implements SearchableMusicProvider {
       if (includeFallback) {
         return _runZeroQuotaFallback(
           searchTerm: searchTerm,
-          limit: query.limitPerProvider.clamp(1, 20),
+          limit: query.limitPerProvider.clamp(1, 30),
           wantsTracks: wantsTracks,
           wantsArtists: wantsArtists,
           includeMixes: includeMixes,
@@ -163,7 +163,7 @@ class YouTubeProvider implements SearchableMusicProvider {
       );
     }
 
-    final limit = query.limitPerProvider.clamp(1, 20).toString();
+    final limit = query.limitPerProvider.clamp(1, 30).toString();
 
     Map<String, dynamic>? json;
     String? usedKey;
@@ -230,7 +230,7 @@ class YouTubeProvider implements SearchableMusicProvider {
       if (includeFallback) {
         return _runZeroQuotaFallback(
           searchTerm: searchTerm,
-          limit: query.limitPerProvider.clamp(1, 20),
+          limit: query.limitPerProvider.clamp(1, 30),
           wantsTracks: wantsTracks,
           wantsArtists: wantsArtists,
           includeMixes: includeMixes,
