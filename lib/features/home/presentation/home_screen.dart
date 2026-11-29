@@ -325,7 +325,7 @@ class HomeScreen extends ConsumerWidget {
         await playElectroMix();
         return;
       }
-      if (lower == 'for your vibe') {
+      if (lower == 'for your vibe' || lower == 'discover') {
         await playSomething();
         return;
       }
@@ -348,15 +348,22 @@ class HomeScreen extends ConsumerWidget {
             t.genres.any((g) => g.toLowerCase().contains(lower)) ||
             t.title.toLowerCase().contains(lower);
       }).toList();
-      if (matching.length >= 3) {
+      if (matching.length >= 2) {
         final ok = await playerNotifier.playSomething(matching);
         if (ok) return;
       }
-      ref.read(homeFilterProvider.notifier).select(interest);
+      if (MockHomeCatalog.discoveryFilters.contains(interest)) {
+        ref.read(homeFilterProvider.notifier).select(interest);
+      }
       if (isLiveHome) {
         await ref
             .read(homeDiscoveryProvider.notifier)
-            .loadForFilter(interest, forceRefresh: true);
+            .loadForFilter(
+              MockHomeCatalog.discoveryFilters.contains(interest)
+                  ? interest
+                  : selectedFilter,
+              forceRefresh: true,
+            );
         final loaded = ref.read(homeDiscoveryProvider).liveTracks;
         final ok = await playerNotifier.playSomething(loaded);
         if (ok) return;
@@ -526,7 +533,7 @@ class HomeScreen extends ConsumerWidget {
                   accentColor: MuseColors.primary,
                   imageUrl: t.artworkUrl,
                   fallbackIcon: Icons.music_note_rounded,
-                  onTap: () => playRealTrack(t, customQueue: topPickPool),
+                  onTap: () => playRealTrack(t),
                 ),
               )
               .toList()
@@ -862,10 +869,7 @@ class HomeScreen extends ConsumerWidget {
                                             ref,
                                             track,
                                           ),
-                                      onTap: (track) => playRealTrack(
-                                        track,
-                                        customQueue: chartTopSongs,
-                                      ),
+                                      onTap: (track) => playRealTrack(track),
                                       onToggleLike:
                                           playerNotifier.toggleLikeTrack,
                                       onAddToPlaylist: (track) =>
@@ -1069,12 +1073,7 @@ class HomeScreen extends ConsumerWidget {
                                 progressByTrackId: dlState.progressByTrackId,
                                 onDownload: (track) =>
                                     triggerTrackDownload(context, ref, track),
-                                onTap: (track) => playRealTrack(
-                                  track,
-                                  customQueue: recommendations.rankedTracks
-                                      .map((r) => r.track)
-                                      .toList(),
-                                ),
+                                onTap: (track) => playRealTrack(track),
                                 onToggleLike: playerNotifier.toggleLikeTrack,
                                 onAddToPlaylist: (track) =>
                                     showAddToPlaylistSheet(context, track),

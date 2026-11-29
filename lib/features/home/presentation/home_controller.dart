@@ -97,7 +97,7 @@ class HomeDiscoveryState {
 /// configured Music API key (YouTube Data API v3), keeping search focused on
 /// official songs and deriving popular artists & releases from those results.
 class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
-  static const String _cachePrefix = 'muse_home_cache_v5_';
+  static const String _cachePrefix = 'muse_home_cache_v6_';
   static const Duration _diskCacheTtl = Duration(minutes: 30);
 
   bool _disposed = false;
@@ -351,22 +351,16 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
                 1 => 'global top songs chart',
                 _ => 'top global pop R&B hits',
               },
-        'Bollywood' =>
-          (categoryCharts.isNotEmpty && variant % 2 == 1)
-              ? '${categoryCharts[variant % categoryCharts.length].artist} ${categoryCharts[variant % categoryCharts.length].title} hindi song'
-              : switch (variant % 3) {
-                  0 => 'top bollywood hindi songs official audio',
-                  1 => 'new hindi bollywood film songs',
-                  _ => 'popular bollywood romantic hits',
-                },
-        'Punjabi' =>
-          (categoryCharts.isNotEmpty && variant % 2 == 1)
-              ? '${categoryCharts[variant % categoryCharts.length].artist} ${categoryCharts[variant % categoryCharts.length].title} punjabi song'
-              : switch (variant % 3) {
-                  0 => 'top punjabi songs official audio',
-                  1 => 'latest punjabi pop hits',
-                  _ => 'trending punjabi music',
-                },
+        'Bollywood' => switch (variant % 3) {
+          0 => 'top bollywood hindi songs official audio',
+          1 => 'new hindi bollywood film hits',
+          _ => 'latest bollywood chart songs',
+        },
+        'Punjabi' => switch (variant % 3) {
+          0 => 'latest punjabi songs',
+          1 => 'new punjabi pop hits',
+          _ => 'trending punjabi hits songs',
+        },
         'English' =>
           chartQuery ??
               switch (variant % 3) {
@@ -388,22 +382,51 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
           limitPerProvider: 18,
         ),
       );
+      final rawTracks = <Track>[...outcome.tracks];
+      // For Punjabi & Bollywood, blend a second complementary multi-artist chart
+      // query when live-auto is active so the feed features many famous singers.
+      if (isLiveAuto && isIndianFilter) {
+        try {
+          final companionQuery = lowerFilter == 'punjabi'
+              ? (variant % 2 == 0
+                    ? 'new punjabi pop hits'
+                    : 'latest punjabi songs')
+              : (variant % 2 == 0
+                    ? 'new hindi bollywood film hits'
+                    : 'popular bollywood romantic hits');
+          if (companionQuery != q) {
+            final extra = await yt.search(
+              SearchQuery(
+                text: companionQuery,
+                entityType: SearchEntityType.tracks,
+                limitPerProvider: 15,
+              ),
+              skipDurationsLookup: true,
+            );
+            rawTracks.addAll(extra.tracks);
+          }
+        } catch (_) {}
+      }
+
       songs = _interleaveByArtist(
-        _annotateGenres(outcome.tracks, activeFilter: filter),
+        _annotateGenres(rawTracks, activeFilter: filter),
+        maxPerArtist: isIndianFilter ? 2 : 3,
       );
       if (forceRefresh && songs.length > 3) {
         final shift = _refreshNonce % songs.length;
         songs = _interleaveByArtist([
           ...songs.skip(shift),
           ...songs.take(shift),
-        ]);
+        ], maxPerArtist: isIndianFilter ? 2 : 3);
       }
       artists = outcome.artists;
 
       if (isLiveAuto && spotlightLabel.isNotEmpty) {
         try {
-          final spotlightQuery = isIndianFilter
-              ? '$spotlightLabel $filter hindi song'
+          final spotlightQuery = lowerFilter == 'punjabi'
+              ? 'punjabi romantic pop hits songs'
+              : isIndianFilter
+              ? 'bollywood trending hindi hits songs'
               : (isExplicitFilter
                     ? '$spotlightLabel $filter song'
                     : '$spotlightLabel top songs official audio');
@@ -420,6 +443,7 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
               spotOut.tracks,
               activeFilter: isExplicitFilter ? filter : spotlightLabel,
             ),
+            maxPerArtist: 2,
           );
         } catch (_) {}
       }
@@ -563,14 +587,17 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
 
   /// Round-robins tracks across distinct artists so no single singer clusters
   /// multiple consecutive slots on the Home feed.
-  List<Track> _interleaveByArtist(List<Track> tracks) {
+  List<Track> _interleaveByArtist(List<Track> tracks, {int maxPerArtist = 3}) {
     if (tracks.length <= 2) return tracks;
     final byArtist = <String, List<Track>>{};
     for (final t in tracks) {
       final key = t.artistName.trim().toLowerCase().isEmpty
           ? t.id
           : t.artistName.trim().toLowerCase();
-      byArtist.putIfAbsent(key, () => []).add(t);
+      final bucket = byArtist.putIfAbsent(key, () => []);
+      if (bucket.length < maxPerArtist) {
+        bucket.add(t);
+      }
     }
     final keys = byArtist.keys.toList();
     final interleaved = <Track>[];

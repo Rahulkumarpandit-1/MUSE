@@ -207,6 +207,27 @@ class YouTubeAudioProxy {
       final start = parsedRange.start;
       final requestedEnd = parsedRange.end;
 
+      final isHead = req.method.toUpperCase() == 'HEAD';
+      final firstChunkEnd = requestedEnd != null
+          ? min(start + _chunkSize - 1, requestedEnd)
+          : start + _chunkSize - 1;
+      HttpClientResponse? prefetchedChunk;
+      if (!isHead) {
+        // Validate the first upstream range BEFORE committing 206 +
+        // Content-Length headers, so upstream 403/EOF fails cleanly with 502
+        // instead of breaking the socket mid-header (`EOFException`).
+        prefetchedChunk = await _openRange(
+          entry.upstreamUri,
+          start,
+          firstChunkEnd,
+        );
+        if (prefetchedChunk == null) {
+          req.response.statusCode = HttpStatus.badGateway;
+          await _safeClose(req.response);
+          return;
+        }
+      }
+
       req.response.statusCode = rangeHeader != null
           ? HttpStatus.partialContent
           : HttpStatus.ok;
@@ -230,7 +251,7 @@ class YouTubeAudioProxy {
         }
       }
 
-      if (req.method.toUpperCase() == 'HEAD') {
+      if (isHead) {
         await _safeClose(req.response);
         return;
       }
@@ -242,7 +263,10 @@ class YouTubeAudioProxy {
             ? min(cursor + _chunkSize - 1, requestedEnd)
             : cursor + _chunkSize - 1;
 
-        final upRes = await _openRange(entry.upstreamUri, cursor, chunkEnd);
+        final upRes =
+            prefetchedChunk ??
+            await _openRange(entry.upstreamUri, cursor, chunkEnd);
+        prefetchedChunk = null;
         if (upRes == null) {
           break;
         }

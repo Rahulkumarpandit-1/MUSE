@@ -1258,5 +1258,95 @@ void main() {
         resolver.dispose();
       },
     );
+
+    test(
+      'selectVerifiedCandidate falls back to muxed stream when audioOnly returns 403 at 1 MiB',
+      () async {
+        final seenRanges = <String>[];
+        final mockClient = MockClient((req) async {
+          seenRanges.add(req.headers['Range'] ?? '');
+          if (req.url.queryParameters['itag'] == '140') {
+            return http.Response('Forbidden', 403);
+          }
+          if (req.url.queryParameters['itag'] == '18') {
+            return http.Response.bytes([0x00], 206);
+          }
+          return http.Response('Not found', 404);
+        });
+
+        final resolver = YouTubeStreamResolver(httpClient: mockClient);
+        final audio = ResolvedStream(
+          url: 'https://cdn.example/videoplayback?itag=140&mime=audio%2Fmp4',
+          expiresAt: DateTime.now().add(const Duration(hours: 2)),
+          bitrate: 128000,
+          codec: 'mp4a.40.2',
+          size: 3500000,
+        );
+        final muxed = ResolvedStream(
+          url: 'https://cdn.example/videoplayback?itag=18&mime=video%2Fmp4',
+          expiresAt: DateTime.now().add(const Duration(hours: 2)),
+          bitrate: 450000,
+          size: 9200000,
+        );
+
+        final chosen = await resolver.selectVerifiedCandidate(
+          audioCandidate: audio,
+          muxedCandidate: muxed,
+        );
+
+        expect(chosen, isNotNull);
+        expect(chosen!.url, muxed.url);
+        expect(seenRanges, everyElement('bytes=2097152-2097152'));
+        resolver.dispose();
+      },
+    );
+
+    test(
+      'selectVerifiedCandidate keeps audioOnly when 1 MiB probe succeeds or track is under 1 MiB',
+      () async {
+        var requests = 0;
+        final mockClient = MockClient((req) async {
+          requests++;
+          return http.Response.bytes([0x01], 206);
+        });
+
+        final resolver = YouTubeStreamResolver(httpClient: mockClient);
+        final audioPass = ResolvedStream(
+          url: 'https://cdn.example/videoplayback?itag=140&mime=audio%2Fmp4',
+          expiresAt: DateTime.now().add(const Duration(hours: 2)),
+          bitrate: 128000,
+          codec: 'mp4a.40.2',
+          size: 3500000,
+        );
+        final muxed = ResolvedStream(
+          url: 'https://cdn.example/videoplayback?itag=18&mime=video%2Fmp4',
+          expiresAt: DateTime.now().add(const Duration(hours: 2)),
+          bitrate: 450000,
+          size: 9200000,
+        );
+
+        final chosenPass = await resolver.selectVerifiedCandidate(
+          audioCandidate: audioPass,
+          muxedCandidate: muxed,
+        );
+        expect(chosenPass?.url, audioPass.url);
+        expect(requests, 2);
+
+        requests = 0;
+        final shortAudio = ResolvedStream(
+          url: 'https://cdn.example/videoplayback?itag=140&mime=audio%2Fmp4',
+          expiresAt: DateTime.now().add(const Duration(hours: 2)),
+          bitrate: 128000,
+          codec: 'mp4a.40.2',
+          size: 800000,
+        );
+        final chosenShort = await resolver.selectVerifiedCandidate(
+          audioCandidate: shortAudio,
+        );
+        expect(chosenShort?.url, shortAudio.url);
+        expect(requests, 0);
+        resolver.dispose();
+      },
+    );
   });
 }

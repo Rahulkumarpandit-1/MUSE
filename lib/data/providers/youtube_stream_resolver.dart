@@ -57,6 +57,8 @@ class YouTubeStreamResolver {
     : _http = httpClient ?? http.Client();
 
   static const int _maxCacheEntries = 80;
+  static const int _smallStreamThreshold = 1048576; // 1 MiB
+  static const int _throttleProbeOffset = 2097152; // 2 MiB DASH throttle guard
   static const List<String> _invidiousHosts = ['inv.nadeko.net'];
 
   final Map<String, ResolvedStream> _cache = {};
@@ -126,7 +128,7 @@ class YouTubeStreamResolver {
             )
             .timeout(const Duration(seconds: 12));
 
-        final chosen = _pickBestStream(manifest);
+        final chosen = await _pickVerifiedStream(manifest);
         if (chosen != null) {
           _remember(videoId, chosen);
           return chosen;
@@ -155,45 +157,116 @@ class YouTubeStreamResolver {
       _cache.remove(_cache.keys.first);
     }
     _cache[videoId] = stream;
+    final mime = Uri.tryParse(stream.url)?.queryParameters['mime'] ?? '';
+    final contentType = mime.startsWith('video/mp4')
+        ? 'video/mp4'
+        : (stream.codec != null && stream.codec!.contains('opus')
+              ? 'audio/webm'
+              : 'audio/mp4');
     YouTubeAudioProxy.instance.rememberStreamMetadata(
       stream.url,
       totalBytes: stream.size,
-      contentType: stream.codec != null && stream.codec!.contains('opus')
-          ? 'audio/webm'
-          : 'audio/mp4',
+      contentType: contentType,
     );
   }
 
-  ResolvedStream? _pickBestStream(yte.StreamManifest manifest) {
+  /// Probes [url] with a 1-byte range request at [offset] (defaulting to the
+  /// 1 MiB boundary where YouTube returns HTTP 403 on un-authenticated DASH
+  /// `audioOnly` streams) to confirm the full track can stream past ~64s.
+  Future<bool> probeByteOffset(
+    Uri url, {
+    int offset = _throttleProbeOffset,
+  }) async {
+    try {
+      final res = await _http
+          .get(
+            url,
+            headers: {
+              'Range': 'bytes=$offset-$offset',
+              'User-Agent': 'Mozilla/5.0',
+            },
+          )
+          .timeout(const Duration(seconds: 4));
+      return res.statusCode == 206 || res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Selects the first stream among [audioCandidate] -> [muxedCandidate] ->
+  /// [hlsCandidate] whose byte range past 1 MiB succeeds (avoiding the YouTube
+  /// DASH `audioOnly` HTTP 403 cutoff at `1,048,576` bytes).
+  Future<ResolvedStream?> selectVerifiedCandidate({
+    ResolvedStream? audioCandidate,
+    ResolvedStream? muxedCandidate,
+    ResolvedStream? hlsCandidate,
+  }) async {
+    Future<bool> checkCandidate(ResolvedStream? candidate) async {
+      if (candidate == null) return false;
+      final size = candidate.size ?? 0;
+      if (size > 0 && size <= _smallStreamThreshold) return true;
+      final uri = Uri.tryParse(candidate.url);
+      if (uri == null) return false;
+      final offset = size > 0
+          ? (size - 1 < _throttleProbeOffset ? size - 1 : _throttleProbeOffset)
+          : 1572864;
+      return probeByteOffset(uri, offset: offset);
+    }
+
+    final results = await Future.wait<bool>([
+      checkCandidate(audioCandidate),
+      checkCandidate(muxedCandidate),
+    ]);
+
+    if (audioCandidate != null && results[0]) return audioCandidate;
+    if (muxedCandidate != null && results[1]) return muxedCandidate;
+    if (hlsCandidate != null) return hlsCandidate;
+    return null;
+  }
+
+  Future<ResolvedStream?> _pickVerifiedStream(
+    yte.StreamManifest manifest,
+  ) async {
     final audioOnly = manifest.audioOnly.sortByBitrate();
+    ResolvedStream? bestAudio;
     if (audioOnly.isNotEmpty) {
       // Prefer standard AAC-LC MP4 (mp4a.40.2 / itag 140) for universal
       // Android ExoPlayer hardware decoding, then other MP4/M4A, else Opus.
       final aacLcMp4 = audioOnly.where(
         (s) => s.audioCodec.toLowerCase().contains('mp4a.40.2'),
       );
-      if (aacLcMp4.isNotEmpty) return _toResolvedStream(aacLcMp4.last);
-
-      final mp4Audio = audioOnly.where(
-        (s) =>
-            s.container.name.toLowerCase() == 'mp4' ||
-            s.audioCodec.toLowerCase().contains('mp4a'),
-      );
-      final best = mp4Audio.isNotEmpty ? mp4Audio.last : audioOnly.last;
-      return _toResolvedStream(best);
-    }
-
-    final hlsAudio = manifest.streams.whereType<yte.HlsAudioStreamInfo>();
-    if (hlsAudio.isNotEmpty) {
-      return _toResolvedStream(hlsAudio.last);
+      if (aacLcMp4.isNotEmpty) {
+        bestAudio = _toResolvedStream(aacLcMp4.last);
+      } else {
+        final mp4Audio = audioOnly.where(
+          (s) =>
+              s.container.name.toLowerCase() == 'mp4' ||
+              s.audioCodec.toLowerCase().contains('mp4a'),
+        );
+        bestAudio = _toResolvedStream(
+          mp4Audio.isNotEmpty ? mp4Audio.last : audioOnly.last,
+        );
+      }
     }
 
     final muxed = manifest.muxed.sortByBitrate();
-    if (muxed.isNotEmpty) {
-      return _toResolvedStream(muxed.first);
-    }
+    final bestMuxed = muxed.isNotEmpty ? _toResolvedStream(muxed.first) : null;
 
-    return null;
+    final hlsAudio = manifest.streams.whereType<yte.HlsAudioStreamInfo>();
+    final bestHls = hlsAudio.isNotEmpty
+        ? _toResolvedStream(hlsAudio.last)
+        : null;
+
+    final verified = await selectVerifiedCandidate(
+      audioCandidate: bestAudio,
+      muxedCandidate: bestMuxed,
+      hlsCandidate: bestHls,
+    );
+    if (verified != null) return verified;
+
+    // Last resort if probes timed out transiently: prefer progressive muxed
+    // over DASH audioOnly so playback still advances past 1 MiB when possible.
+    return bestMuxed ?? bestAudio;
   }
 
   ResolvedStream _toResolvedStream(yte.StreamInfo stream) {
