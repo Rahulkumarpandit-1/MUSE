@@ -316,6 +316,116 @@ void main() {
         );
       },
     );
+
+    test(
+      'auto-creates Alan Walker & Electro Mix plus Lo-Fi & Chill Focus playlist',
+      () {
+        final faded = _makeTrack(
+          id: 'aw1',
+          title: 'Faded',
+          artist: 'Alan Walker',
+          genres: const ['Electronic', 'Electro'],
+        );
+        final electroDiscovery = _makeTrack(
+          id: 'el2',
+          title: 'High On Life',
+          artist: 'Martin Garrix',
+          genres: const ['EDM'],
+        );
+        final lofiBeat = _makeTrack(
+          id: 'lf1',
+          title: 'Rainy Study Beats',
+          artist: 'Chillhop Music',
+          genres: const ['Lo-Fi', 'Chill'],
+        );
+
+        final snapshot = LibrarySnapshot(
+          history: [
+            ListeningHistoryEntry(
+              id: 1,
+              track: faded,
+              playedAt: DateTime.now(),
+              durationListenedMs: 180000,
+              completed: true,
+              sourceProvider: MusicProviderType.youtube,
+            ),
+          ],
+        );
+
+        final result = engine.scoreCatalog(
+          library: snapshot,
+          candidates: [faded, electroDiscovery, lofiBeat],
+        );
+
+        final alanMix = result.mixes
+            .where((m) => m.id == 'rec_top_artist_auto')
+            .firstOrNull;
+        expect(alanMix, isNotNull);
+        expect(alanMix!.title, 'Alan Walker & Electro Mix');
+        expect(alanMix.tracks.map((t) => t.id), containsAll(['aw1', 'el2']));
+
+        final lofiMix = result.mixes
+            .where((m) => m.id == 'rec_lofi')
+            .firstOrNull;
+        expect(lofiMix, isNotNull);
+        expect(lofiMix!.title, 'Lo-Fi & Chill Focus');
+        expect(lofiMix.tracks.map((t) => t.id), ['lf1']);
+      },
+    );
+
+    test(
+      'prioritizes preferredLanguage and resets historical drift via feedResetEpochMs',
+      () {
+        final now = DateTime.now();
+        final engSong = _makeTrack(
+          id: 'en1',
+          title: 'Blinding Lights',
+          artist: 'The Weeknd',
+          genres: const ['Pop'],
+          language: 'English',
+        );
+        final hindiSong = _makeTrack(
+          id: 'hi1',
+          title: 'Kesariya',
+          artist: 'Arijit Singh',
+          genres: const ['Bollywood'],
+          language: 'Hindi',
+        );
+
+        final driftedLibrary = LibrarySnapshot(
+          history: [
+            for (int i = 0; i < 4; i++)
+              ListeningHistoryEntry(
+                id: i + 1,
+                track: hindiSong,
+                playedAt: now.subtract(Duration(minutes: 10 + i)),
+                durationListenedMs: 200000,
+                completed: true,
+                sourceProvider: MusicProviderType.youtube,
+              ),
+          ],
+        );
+
+        // Before reset: heavy recent Hindi history shifts feed organically.
+        final adapted = engine.scoreCatalog(
+          library: driftedLibrary,
+          candidates: [engSong, hindiSong],
+          preferredLanguage: 'english',
+          now: now,
+        );
+        expect(adapted.rankedTracks.first.track.id, 'hi1');
+
+        // After reset epoch: old Hindi history is ignored -> clean English feed.
+        final restored = engine.scoreCatalog(
+          library: driftedLibrary,
+          candidates: [engSong, hindiSong],
+          preferredLanguage: 'english',
+          feedResetEpochMs: now.millisecondsSinceEpoch,
+          now: now,
+        );
+        expect(restored.rankedTracks.first.track.id, 'en1');
+      },
+    );
   });
 
   group('recommendationsProvider integration', () {

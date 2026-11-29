@@ -20,6 +20,7 @@ import '../../library/domain/library_models.dart';
 import '../../library/presentation/library_controller.dart';
 import '../../recommendations/data/recommendation_engine.dart';
 import '../../search/presentation/search_providers.dart';
+import '../../settings/presentation/settings_controller.dart';
 import '../data/mock_home_data.dart';
 
 /// Controls whether Home automatically queries live song feeds on startup.
@@ -95,12 +96,15 @@ class HomeDiscoveryState {
 /// configured Music API key (YouTube Data API v3), keeping search focused on
 /// official songs and deriving popular artists & releases from those results.
 class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
-  static const String _cachePrefix = 'muse_home_cache_v3_';
+  static const String _cachePrefix = 'muse_home_cache_v4_';
   static const Duration _diskCacheTtl = Duration(minutes: 30);
 
   bool _disposed = false;
   int _seq = 0;
   int _refreshNonce = 0;
+
+  String _cacheKey(String filter, MuseMusicLanguagePref lang) =>
+      '$_cachePrefix${lang.id}_${filter.toLowerCase()}';
 
   @override
   HomeDiscoveryState build() {
@@ -127,17 +131,19 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
 
   Future<void> loadForFilter(String filter, {bool forceRefresh = false}) async {
     final requestId = ++_seq;
+    final langPref = ref.read(settingsPreferencesProvider).preferredLanguage;
+    final resetEpochMs = ref.read(settingsPreferencesProvider).feedResetEpochMs;
     if (forceRefresh) {
       _refreshNonce++;
       if (ref.read(homeAutoLoadProvider)) {
         try {
           final prefs = await SharedPreferences.getInstance();
-          await prefs.remove('$_cachePrefix${filter.toLowerCase()}');
+          await prefs.remove(_cacheKey(filter, langPref));
         } catch (_) {}
       }
     }
     if (!forceRefresh && ref.read(homeAutoLoadProvider)) {
-      final cached = await _readCachedHome(filter);
+      final cached = await _readCachedHome(filter, langPref);
       if (_disposed || requestId != _seq) return;
       if (cached != null) {
         state = cached;
@@ -176,6 +182,7 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
 
       // Build rotating interest subjects from user library, likes & searches.
       final interestSubjects = <String>[];
+      var organicallyHindi = false;
       if (isLiveAuto) {
         try {
           final lib =
@@ -185,7 +192,11 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
           final profile = const LocalRecommendationEngine().buildProfile(
             library: lib,
             searchHistory: searches,
+            feedResetEpochMs: resetEpochMs,
           );
+          final hindiW = profile.languageWeights['hindi'] ?? 0.0;
+          final engW = profile.languageWeights['english'] ?? 0.0;
+          organicallyHindi = hindiW >= 5.5 && hindiW > engW * 1.15;
           for (final a in profile.topArtists) {
             if (a.trim().isNotEmpty && !interestSubjects.contains(a.trim())) {
               interestSubjects.add(a.trim());
@@ -201,15 +212,47 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
       if (filter != 'All') {
         interestSubjects.insert(0, filter);
       }
-      for (final fallbackSubject in const [
-        'The Weeknd',
-        'Arijit Singh',
-        'Diljit Dosanjh',
-        'Alan Walker',
-        'Billie Eilish',
-        'SZA',
-        'Dua Lipa',
-      ]) {
+
+      final useHindiFeed =
+          langPref == MuseMusicLanguagePref.hindi ||
+          (langPref == MuseMusicLanguagePref.english && organicallyHindi);
+      final fallbackPool = switch (langPref) {
+        MuseMusicLanguagePref.hindi => const [
+          'Arijit Singh',
+          'Pritam',
+          'Diljit Dosanjh',
+          'Shreya Ghoshal',
+          'Atif Aslam',
+        ],
+        MuseMusicLanguagePref.mixed => const [
+          'The Weeknd',
+          'Arijit Singh',
+          'Alan Walker',
+          'Billie Eilish',
+          'Diljit Dosanjh',
+          'Dua Lipa',
+        ],
+        MuseMusicLanguagePref.english =>
+          useHindiFeed
+              ? const [
+                  'Arijit Singh',
+                  'The Weeknd',
+                  'Diljit Dosanjh',
+                  'Alan Walker',
+                  'Dua Lipa',
+                ]
+              : const [
+                  'The Weeknd',
+                  'Alan Walker',
+                  'Billie Eilish',
+                  'SZA',
+                  'Dua Lipa',
+                  'Sabrina Carpenter',
+                  'Bruno Mars',
+                ],
+      };
+
+      for (final fallbackSubject in fallbackPool) {
         if (!interestSubjects.any(
           (s) => s.toLowerCase() == fallbackSubject.toLowerCase(),
         )) {
@@ -227,12 +270,42 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
         'All' =>
           (interestQuery != null && variant % 2 == 0)
               ? interestQuery
-              : switch (variant % 5) {
-                  0 => 'The Weeknd Dua Lipa SZA official audio',
-                  1 => 'Arijit Singh Diljit Dosanjh Pritam official audio',
-                  2 => 'Alan Walker Martin Garrix synth pop official audio',
-                  3 => 'Billie Eilish Olivia Rodrigo Sabrina Carpenter audio',
-                  _ => 'Justin Bieber Coldplay Imagine Dragons official audio',
+              : switch (langPref) {
+                  MuseMusicLanguagePref.hindi => switch (variant % 4) {
+                    0 => 'Arijit Singh Pritam official audio songs',
+                    1 => 'Shreya Ghoshal Atif Aslam official audio songs',
+                    2 => 'Diljit Dosanjh Karan Aujla official audio',
+                    _ => 'Vishal Shekhar Amit Trivedi official audio songs',
+                  },
+                  MuseMusicLanguagePref.mixed => switch (variant % 5) {
+                    0 => 'The Weeknd Dua Lipa SZA official audio',
+                    1 => 'Arijit Singh Diljit Dosanjh Pritam official audio',
+                    2 => 'Alan Walker Martin Garrix synth pop official audio',
+                    3 => 'Billie Eilish Olivia Rodrigo Sabrina Carpenter audio',
+                    _ =>
+                      'Justin Bieber Coldplay Imagine Dragons official audio',
+                  },
+                  MuseMusicLanguagePref.english =>
+                    useHindiFeed
+                        ? switch (variant % 4) {
+                            0 =>
+                              'Arijit Singh Diljit Dosanjh Pritam official audio',
+                            1 => 'The Weeknd Dua Lipa SZA official audio',
+                            2 =>
+                              'Alan Walker Martin Garrix synth pop official audio',
+                            _ => 'Shreya Ghoshal Billie Eilish official audio',
+                          }
+                        : switch (variant % 5) {
+                            0 => 'The Weeknd Dua Lipa SZA official audio',
+                            1 =>
+                              'Bruno Mars Sabrina Carpenter Coldplay official audio',
+                            2 =>
+                              'Alan Walker Martin Garrix electronic official audio',
+                            3 =>
+                              'Billie Eilish Olivia Rodrigo Imagine Dragons audio',
+                            _ =>
+                              'Lofi Girl Chillhop chilled beats official audio',
+                          },
                 },
         'Global Top' => switch (variant % 3) {
           0 => 'Billboard Hot 100 top singles official audio',
@@ -347,7 +420,7 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
     if (warning != null &&
         nextState.liveTracks.isEmpty &&
         ref.read(homeAutoLoadProvider)) {
-      final stale = await _readCachedHome(filter, ignoreExpiry: true);
+      final stale = await _readCachedHome(filter, langPref, ignoreExpiry: true);
       if (stale != null && !_disposed && requestId == _seq) {
         state = stale.copyWith(youtubeWarning: warning);
         return;
@@ -358,7 +431,7 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
     if (warning == null &&
         nextState.liveTracks.isNotEmpty &&
         ref.read(homeAutoLoadProvider)) {
-      await _writeCachedHome(filter, nextState);
+      await _writeCachedHome(filter, langPref, nextState);
     }
   }
 
@@ -378,6 +451,8 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
           ? 'Arijit Singh Pritam Hindi'
           : lowerGenre.contains('punjabi')
           ? 'Diljit Dosanjh Karan Aujla'
+          : lowerGenre.contains('lofi') || lowerGenre.contains('lo-fi')
+          ? 'Lofi Girl Chillhop Music chilled beats'
           : lowerGenre.contains('electro')
           ? 'Alan Walker Calvin Harris'
           : lowerGenre.contains('hip')
@@ -486,12 +561,13 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
   }
 
   Future<HomeDiscoveryState?> _readCachedHome(
-    String filter, {
+    String filter,
+    MuseMusicLanguagePref langPref, {
     bool ignoreExpiry = false,
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('$_cachePrefix${filter.toLowerCase()}');
+      final raw = prefs.getString(_cacheKey(filter, langPref));
       if (raw == null || raw.isEmpty) return null;
       final map = jsonDecode(raw) as Map<String, dynamic>;
       final savedAtMs = (map['savedAt'] as int?) ?? 0;
@@ -535,7 +611,11 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
     }
   }
 
-  Future<void> _writeCachedHome(String filter, HomeDiscoveryState s) async {
+  Future<void> _writeCachedHome(
+    String filter,
+    MuseMusicLanguagePref langPref,
+    HomeDiscoveryState s,
+  ) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final payload = jsonEncode({
@@ -543,7 +623,7 @@ class HomeDiscoveryController extends Notifier<HomeDiscoveryState> {
         'tracks': s.liveTracks.map(_trackToJson).toList(),
         'artists': s.liveArtists.map(_artistToJson).toList(),
       });
-      await prefs.setString('$_cachePrefix${filter.toLowerCase()}', payload);
+      await prefs.setString(_cacheKey(filter, langPref), payload);
     } catch (_) {}
   }
 

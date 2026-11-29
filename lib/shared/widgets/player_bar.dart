@@ -91,11 +91,9 @@ class _MobileMiniPlayer extends ConsumerWidget {
         ),
         borderRadius: MuseSpacing.borderRadiusLg,
         enableBlur: false,
-        fillAlpha: 0.92,
+        fillAlpha: 0.94,
         tintColor: Color.lerp(const Color(0xFF14141A), item.accentColor, 0.14),
         borderColor: Colors.white.withValues(alpha: 0.14),
-        glowColor: item.accentColor,
-        glowBlur: 18,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

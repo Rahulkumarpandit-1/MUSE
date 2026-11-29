@@ -19,6 +19,7 @@ class LocalRecommendationEngine {
   UserTasteProfile buildProfile({
     required LibrarySnapshot library,
     List<String> searchHistory = const [],
+    int feedResetEpochMs = 0,
     DateTime? now,
   }) {
     final referenceTime = now ?? DateTime.now();
@@ -105,8 +106,17 @@ class LocalRecommendationEngine {
     }
 
     // 5. Listening history (time-decayed completion + habit frequency bonus vs skip penalties)
+    final filteredHistory = feedResetEpochMs > 0
+        ? library.history
+              .where(
+                (entry) =>
+                    entry.playedAt.millisecondsSinceEpoch >= feedResetEpochMs,
+              )
+              .toList()
+        : library.history;
+
     final artistPlayCounts = <String, int>{};
-    for (final entry in library.history) {
+    for (final entry in filteredHistory) {
       if (!entry.skipped) {
         final k = entry.track.artistName.trim().toLowerCase();
         if (k.isNotEmpty) {
@@ -115,7 +125,7 @@ class LocalRecommendationEngine {
       }
     }
 
-    for (final entry in library.history) {
+    for (final entry in filteredHistory) {
       signalCount++;
       final hoursAgo =
           math
@@ -147,7 +157,10 @@ class LocalRecommendationEngine {
         for (final g in entry.track.genres) {
           addGenre(g, (playWeight * 0.85) * recencyFactor);
         }
-        addLanguage(entry.track.language, 0.8 * recencyFactor);
+        final inferredLang = entry.track.language?.trim().isNotEmpty == true
+            ? entry.track.language!
+            : (_isHindiTrack(entry.track) ? 'hindi' : 'english');
+        addLanguage(inferredLang, 1.1 * recencyFactor);
         addCountry(entry.track.country, 0.6 * recencyFactor);
       }
     }
@@ -188,11 +201,14 @@ class LocalRecommendationEngine {
     required List<Track> candidates,
     List<String> searchHistory = const [],
     String genreFilter = 'All',
+    String preferredLanguage = 'english',
+    int feedResetEpochMs = 0,
     DateTime? now,
   }) {
     final profile = buildProfile(
       library: library,
       searchHistory: searchHistory,
+      feedResetEpochMs: feedResetEpochMs,
       now: now,
     );
 
@@ -205,6 +221,17 @@ class LocalRecommendationEngine {
         normalizedFilter.isNotEmpty &&
         normalizedFilter != 'all' &&
         normalizedFilter != 'global top';
+    final prefLang = preferredLanguage.trim().toLowerCase();
+    final hindiListeningWeight = profile.languageWeights['hindi'] ?? 0.0;
+    final englishListeningWeight = profile.languageWeights['english'] ?? 0.0;
+    final adaptedToHindi =
+        prefLang == 'english' &&
+        hindiListeningWeight >= 5.5 &&
+        hindiListeningWeight > englishListeningWeight * 1.15;
+    final adaptedToEnglish =
+        prefLang == 'hindi' &&
+        englishListeningWeight >= 5.5 &&
+        englishListeningWeight > hindiListeningWeight * 1.15;
 
     // Deduplicate candidates while keeping strongest playable track objects.
     final deduped = <String, Track>{};
@@ -274,7 +301,7 @@ class LocalRecommendationEngine {
         reasons.add('Because you enjoy $bestGenreLabel');
       }
 
-      // 3. Language & country match
+      // 3. Language & country match + preferred feed language weighting
       final lang = track.language?.trim().toLowerCase() ?? '';
       if (lang.isNotEmpty && (profile.languageWeights[lang] ?? 0) > 0) {
         score += (profile.languageWeights[lang]! * 0.8).clamp(0.2, 2.0);
@@ -282,6 +309,14 @@ class LocalRecommendationEngine {
       final country = track.country?.trim().toLowerCase() ?? '';
       if (country.isNotEmpty && (profile.countryWeights[country] ?? 0) > 0) {
         score += (profile.countryWeights[country]! * 0.6).clamp(0.2, 1.5);
+      }
+      if (!filterActive) {
+        final isHindi = _isHindiTrack(track);
+        if (prefLang == 'english' && !adaptedToHindi) {
+          score += isHindi ? -3.2 : 2.2;
+        } else if (prefLang == 'hindi' && !adaptedToEnglish) {
+          score += isHindi ? 2.4 : -2.2;
+        }
       }
 
       // 4. Search term resonance
@@ -406,12 +441,31 @@ class LocalRecommendationEngine {
       );
     }
 
-    // Mix 3: Auto Heavy-Rotation Singer Playlist (expands with new discoveries)
+    // Mix 3: Auto Lo-Fi & Chill Focus Playlist (continuously updated)
+    final lofiTracks = playable.where(_isLofiTrack).take(12).toList();
+    if (lofiTracks.isNotEmpty) {
+      mixes.add(
+        RecommendationMix(
+          id: 'rec_lofi',
+          title: 'Lo-Fi & Chill Focus',
+          subtitle:
+              'Auto-updated chill beats & mellow focus · ${lofiTracks.length} tracks',
+          badgeLabel: 'LO-FI',
+          accentColor: const Color(0xFF5BC5A7),
+          icon: Icons.nightlight_round,
+          tracks: lofiTracks,
+          artworkUrl: _firstArtwork(lofiTracks),
+        ),
+      );
+    }
+
+    // Mix 4: Auto Heavy-Rotation Singer / Vibe Playlist (e.g. Alan Walker & Electro)
     if (profile.topArtists.isNotEmpty) {
       final favArtist = profile.topArtists.first;
       final favWeight = profile.artistWeights[favArtist] ?? 0;
-      if (favWeight >= 2.2) {
+      if (favWeight >= 1.5) {
         final favLower = favArtist.toLowerCase();
+        final isElectroArtist = _isElectroArtist(favLower);
         final byArtist = playable
             .where((t) => t.artistName.toLowerCase().contains(favLower))
             .toList();
@@ -422,18 +476,24 @@ class LocalRecommendationEngine {
             .where(
               (t) =>
                   !t.artistName.toLowerCase().contains(favLower) &&
-                  (topGenreLower.isEmpty || _matchesGenre(t, topGenreLower)),
+                  (isElectroArtist
+                      ? _isElectroTrack(t)
+                      : (topGenreLower.isEmpty ||
+                            _matchesGenre(t, topGenreLower))),
             )
-            .take(6)
+            .take(8)
             .toList();
         final combined = <Track>[...byArtist.take(8), ...similarFresh];
         if (combined.isNotEmpty) {
+          final autoTitle = isElectroArtist
+              ? '$favArtist & Electro Mix'
+              : '$favArtist Heavy Rotation';
           mixes.add(
             RecommendationMix(
               id: 'rec_top_artist_auto',
-              title: '$favArtist Heavy Rotation',
+              title: autoTitle,
               subtitle:
-                  'Auto playlist from your plays · ${combined.length} tracks & fresh picks',
+                  'Auto playlist · ${combined.length} tracks & keeps adding new matches',
               badgeLabel: 'AUTO MIX',
               accentColor: const Color(0xFFF29B6E),
               icon: Icons.queue_music_rounded,
@@ -514,7 +574,94 @@ class LocalRecommendationEngine {
       if (_electroKeywords.any(lower.contains)) return true;
     }
     final titleLower = track.title.toLowerCase();
-    return _electroKeywords.any(titleLower.contains);
+    final artistLower = track.artistName.toLowerCase();
+    return _electroKeywords.any(titleLower.contains) ||
+        _isElectroArtist(artistLower);
+  }
+
+  static const List<String> _electroArtistHints = [
+    'alan walker',
+    'martin garrix',
+    'marshmello',
+    'avicii',
+    'calvin harris',
+    'david guetta',
+    'kygo',
+    'zedd',
+    'illenium',
+    'chainsmokers',
+    'swedish house mafia',
+    'dj snake',
+    'tiesto',
+    'deadmau5',
+    'k-391',
+  ];
+
+  bool _isElectroArtist(String artistLower) {
+    return _electroArtistHints.any(artistLower.contains);
+  }
+
+  static const List<String> _lofiKeywords = [
+    'lofi',
+    'lo-fi',
+    'chill',
+    'study',
+    'ambient',
+    'downtempo',
+    'bedroom pop',
+    'chillhop',
+    'sleep',
+  ];
+
+  bool _isLofiTrack(Track track) {
+    for (final g in track.genres) {
+      final lower = g.toLowerCase();
+      if (_lofiKeywords.any(lower.contains)) return true;
+    }
+    final combined =
+        '${track.title.toLowerCase()} ${track.artistName.toLowerCase()} ${track.albumTitle?.toLowerCase() ?? ''}';
+    return _lofiKeywords.any(combined.contains);
+  }
+
+  static const List<String> _hindiSignals = [
+    'hindi',
+    'bollywood',
+    'punjabi',
+    'arijit',
+    'pritam',
+    'shreya ghoshal',
+    'diljit',
+    'karan aujla',
+    'ap dhillon',
+    'sidhu moose',
+    'atif aslam',
+    'jubin nautiyal',
+    'vishal',
+    'amit trivedi',
+    'neha kakkar',
+    'badshah',
+    'shubh',
+    't-series',
+    'zee music',
+    'saregama',
+  ];
+
+  static bool _isHindiTrack(Track track) {
+    final lang = track.language?.trim().toLowerCase() ?? '';
+    if (lang.contains('hindi') || lang.contains('punjabi') || lang == 'hi') {
+      return true;
+    }
+    for (final g in track.genres) {
+      final lower = g.toLowerCase();
+      if (lower.contains('bollywood') ||
+          lower.contains('hindi') ||
+          lower.contains('punjabi')) {
+        return true;
+      }
+    }
+    final text =
+        '${track.artistName.toLowerCase()} ${track.title.toLowerCase()} ${track.albumTitle?.toLowerCase() ?? ''}';
+    return _hindiSignals.any(text.contains);
   }
 
   String? _firstArtwork(List<Track> tracks) {

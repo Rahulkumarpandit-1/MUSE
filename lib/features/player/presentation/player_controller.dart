@@ -313,6 +313,7 @@ class PlayerNotifier extends Notifier<PlayerState> {
   final Set<String> _inMemoryLikes = {};
   final Map<String, PlayableItem> _resolvedCache = {};
   final Map<String, Set<String>> _failedVideoIds = {};
+  final Set<String> _asyncRecoveryTried = {};
   final Set<String> _enrichedArtworkIds = {};
   bool _diskCacheLoaded = false;
   int? _activeHistoryId;
@@ -424,6 +425,16 @@ class PlayerNotifier extends Notifier<PlayerState> {
       engine.errorStream.listen((message) {
         if (_disposed ||
             state.activeBackend != ActivePlayerBackend.directAudio) {
+          return;
+        }
+        final item = state.currentItem;
+        final vid = item?.youtubeVideoId;
+        if (item != null &&
+            item.providerType == MusicProviderType.youtube &&
+            vid != null &&
+            vid.isNotEmpty &&
+            _asyncRecoveryTried.add('${item.id}::$vid')) {
+          unawaited(_recoverDirectYoutubeStream(item, vid));
           return;
         }
         state = state.copyWith(
@@ -858,6 +869,50 @@ class PlayerNotifier extends Notifier<PlayerState> {
       state = state.copyWith(
         status: PlaybackStatus.error,
         errorMessage: 'Unable to play "${item.title}".',
+      );
+    }
+  }
+
+  Future<void> _recoverDirectYoutubeStream(
+    PlayableItem item,
+    String videoId,
+  ) async {
+    final seq = _playRequestSeq;
+    final resumePos = state.position;
+    try {
+      ref.read(youtubeStreamResolverServiceProvider).invalidate(videoId);
+      final retried = await ref.read(youtubeStreamResolverProvider)(
+        videoId,
+        retryAlternativeClients: true,
+      );
+      if (_disposed || seq != _playRequestSeq) return;
+      if (retried != null && retried.url.isNotEmpty) {
+        final retriedItem = _replaceActiveQueueItem(
+          item.copyWith(
+            availability: PlaybackAvailability.directAudio,
+            streamUrl: retried.url,
+            supportsBackgroundPlayback: true,
+          ),
+          item.id,
+        );
+        await _engine.setVolume(state.volume);
+        await _engine.loadAndPlay(retriedItem);
+        if (resumePos > const Duration(seconds: 2)) {
+          await _engine.seek(resumePos);
+        }
+        if (!_disposed && seq == _playRequestSeq) {
+          state = state.copyWith(
+            status: PlaybackStatus.playing,
+            clearError: true,
+          );
+        }
+        return;
+      }
+    } catch (_) {}
+    if (!_disposed && seq == _playRequestSeq) {
+      state = state.copyWith(
+        status: PlaybackStatus.error,
+        errorMessage: 'Unable to continue streaming "${item.title}".',
       );
     }
   }

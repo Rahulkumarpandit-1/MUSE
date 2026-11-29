@@ -218,6 +218,71 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ],
                   ),
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    MuseSpacing.md + 2,
+                    MuseSpacing.sm,
+                    MuseSpacing.md + 2,
+                    MuseSpacing.md,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.translate_rounded,
+                            color: colorScheme.primary,
+                            size: 20,
+                          ),
+                          const SizedBox(width: MuseSpacing.md),
+                          Expanded(
+                            child: Text(
+                              'Preferred Music Language',
+                              style: textTheme.titleSmall,
+                            ),
+                          ),
+                          SourceBadge(
+                            label: prefs.preferredLanguage.label,
+                            accentColor: colorScheme.primary,
+                            compact: true,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Shapes your Home feed & playlists. Adapts if you heavily play another language.',
+                        style: textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: MuseSpacing.sm),
+                      Wrap(
+                        spacing: MuseSpacing.sm,
+                        runSpacing: MuseSpacing.xs,
+                        children: [
+                          for (final lang in MuseMusicLanguagePref.values)
+                            ChoiceChip(
+                              label: Text(lang.label),
+                              selected: prefs.preferredLanguage == lang,
+                              onSelected: (_) async {
+                                await prefsNotifier.setPreferredLanguage(lang);
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context)
+                                  ..hideCurrentSnackBar()
+                                  ..showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Home feed switched to ${lang.label} music.',
+                                      ),
+                                    ),
+                                  );
+                              },
+                              showCheckmark: false,
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: MuseSpacing.md),
@@ -339,6 +404,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ],
                   ),
+                ),
+                _SettingsRow(
+                  icon: Icons.restart_alt_rounded,
+                  title: 'Reset & Restore Clean Feed',
+                  subtitle:
+                      'Clear current feed mood bias and restore ${prefs.preferredLanguage.label} picks',
+                  badgeLabel: 'Reset',
+                  badgeColor: colorScheme.primary,
+                  onTap: () async {
+                    await prefsNotifier.resetDiscoveryFeed();
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            'Home feed restored to fresh ${prefs.preferredLanguage.label} releases.',
+                          ),
+                        ),
+                      );
+                  },
                 ),
                 _SettingsRow(
                   icon: Icons.cleaning_services_outlined,

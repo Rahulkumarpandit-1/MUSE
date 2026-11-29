@@ -1100,5 +1100,43 @@ void main() {
         expect(outcome.tracks.first.title, 'Blinding Lights');
       },
     );
+
+    test(
+      'YouTubeStreamResolver rejects amateur covers, slowed+reverb, and status spam',
+      () {
+        expect(
+          YouTubeStreamResolver.isNonSongOrClipSpam(
+            'Faded (Slowed + Reverb)',
+            'Lofi Editz',
+            duration: const Duration(minutes: 3, seconds: 10),
+          ),
+          isTrue,
+        );
+        expect(
+          YouTubeStreamResolver.isNonSongOrClipSpam(
+            'Blinding Lights Acoustic Cover by RandomFan',
+            'RandomFan',
+            duration: const Duration(minutes: 3, seconds: 5),
+          ),
+          isTrue,
+        );
+        expect(
+          YouTubeStreamResolver.isNonSongOrClipSpam(
+            'Kesariya WhatsApp Status Video',
+            'Status Hub',
+            duration: const Duration(minutes: 1, seconds: 20),
+          ),
+          isTrue,
+        );
+        expect(
+          YouTubeStreamResolver.isNonSongOrClipSpam(
+            'Alan Walker - Faded (Official Audio)',
+            'Alan Walker',
+            duration: const Duration(minutes: 3, seconds: 32),
+          ),
+          isFalse,
+        );
+      },
+    );
   });
 }

@@ -267,18 +267,22 @@ class YouTubeProvider implements SearchableMusicProvider {
       final rawChannel = _decodeHtmlEntities(
         (snippet['channelTitle'] as String?)?.trim() ?? 'Music Artist',
       );
+      final allowRemixes = query.text.toLowerCase().contains('remix');
       if (!includeMixes &&
           YouTubeStreamResolver.isNonSongOrClipSpam(
             rawTitle,
             rawChannel,
             allowLongMixes: false,
+            allowRemixes: allowRemixes,
           )) {
         continue;
       }
       final channelLower = rawChannel.toLowerCase();
       if (channelLower.contains('- topic') ||
-          rawTitle.toLowerCase().contains('official audio') ||
-          rawTitle.toLowerCase().contains('lyric')) {
+          channelLower.contains('vevo') ||
+          channelLower.contains('official') ||
+          channelLower.contains('records') ||
+          rawTitle.toLowerCase().contains('official audio')) {
         embedPreferred.add(videoId);
       }
       final channelTitle = _cleanChannelTitle(rawChannel);

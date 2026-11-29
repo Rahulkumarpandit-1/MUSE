@@ -102,12 +102,14 @@ class YouTubeStreamResolver {
     final attempts = retryAlternativeClients
         ? <({List<yte.YoutubeApiClient>? clients, bool watchPage})>[
             (clients: [yte.YoutubeApiClient.android], watchPage: false),
+            (clients: [yte.YoutubeApiClient.ios], watchPage: false),
             (clients: null, watchPage: true),
             (clients: [yte.YoutubeApiClient.tv], watchPage: true),
           ]
         : <({List<yte.YoutubeApiClient>? clients, bool watchPage})>[
             (clients: null, watchPage: false),
             (clients: [yte.YoutubeApiClient.android], watchPage: false),
+            (clients: [yte.YoutubeApiClient.ios], watchPage: false),
             (clients: null, watchPage: true),
             (clients: [yte.YoutubeApiClient.tv], watchPage: true),
           ];
@@ -290,6 +292,7 @@ class YouTubeStreamResolver {
     String author, {
     Duration? duration,
     bool allowLongMixes = false,
+    bool allowRemixes = false,
   }) {
     if (!allowLongMixes &&
         duration != null &&
@@ -298,7 +301,9 @@ class YouTubeStreamResolver {
             duration > const Duration(minutes: 10))) {
       return true;
     }
-    final combined = '${title.toLowerCase()} ${author.toLowerCase()}';
+    final lowerTitle = title.toLowerCase();
+    final lowerAuthor = author.toLowerCase();
+    final combined = '$lowerTitle $lowerAuthor';
     const spamSignals = [
       'reaction',
       'reacts to',
@@ -311,11 +316,60 @@ class YouTubeStreamResolver {
       'unboxing',
       'explained',
       'review',
+      'whatsapp status',
+      'status video',
+      'full screen status',
+      'ringtone',
+      'karaoke',
+      'type beat',
+      'free beat',
+      'fan made',
+      'fanmade',
+      'teaser',
+      'trailer',
+      'dialogue',
+      '8d audio',
+      '8d song',
+      'bass boosted',
+      'nightcore',
+      'sped up',
+      'speed up',
+      'slowed + reverb',
+      'slowed and reverb',
+      'slowed reverb',
+      'cover by',
+      'acoustic cover',
+      'piano cover',
+      'guitar cover',
+      'violin cover',
+      'vocal cover',
+      'tiktok',
+      'tik tok',
+      'mashup',
+      'lyrical video',
+      'lyrics video',
     ];
     if (spamSignals.any(combined.contains)) return true;
 
+    const amateurChannelSignals = [
+      'whatsapp',
+      'ringtone',
+      'karaoke',
+      'fan club',
+      'fanpage',
+      'editz',
+    ];
+    if (amateurChannelSignals.any(lowerAuthor.contains)) return true;
+
+    if (!allowRemixes &&
+        !lowerTitle.contains('club mix') &&
+        (lowerTitle.contains('dj remix') ||
+            lowerTitle.contains('lofi flip') ||
+            lowerTitle.contains('bootleg'))) {
+      return true;
+    }
+
     if (!allowLongMixes) {
-      final lowerTitle = title.toLowerCase();
       const mixSignals = [
         'nonstop',
         'non-stop',

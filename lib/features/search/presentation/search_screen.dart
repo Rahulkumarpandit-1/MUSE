@@ -829,34 +829,24 @@ class _CategoryCard extends StatefulWidget {
 }
 
 class _CategoryCardState extends State<_CategoryCard> {
-  bool _hovered = false;
-
   @override
   Widget build(BuildContext context) {
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      cursor: SystemMouseCursors.click,
-      child: GestureDetector(
-        onTap: widget.onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                widget.color.withValues(alpha: _hovered ? 0.65 : 0.44),
-                MuseColors.surfaceVariant,
-              ],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: MuseSpacing.borderRadiusMd,
-            border: Border.all(
-              color: _hovered
-                  ? widget.color
-                  : Colors.white.withValues(alpha: 0.1),
-            ),
+    return GestureDetector(
+      onTap: widget.onTap,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            colors: [
+              widget.color.withValues(alpha: 0.48),
+              MuseColors.surfaceVariant,
+            ],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
           ),
+          borderRadius: MuseSpacing.borderRadiusMd,
+          border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+        ),
+        child: Padding(
           padding: const EdgeInsets.symmetric(
             horizontal: MuseSpacing.md,
             vertical: MuseSpacing.sm,

@@ -35,6 +35,7 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> Function(Duration)? onSeekRequested;
 
   bool _externalActive = false;
+  bool _isTransitioning = false;
   String? _lastExternalMediaKey;
 
   final _errorController = StreamController<String>.broadcast();
@@ -67,9 +68,24 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
     }
   }
 
-  void _emitPlaybackState({bool? forcePlaying}) {
+  void _emitPlaybackState({bool? forcePlaying, bool forceBuffering = false}) {
     if (_externalActive) return;
-    final playing = forcePlaying ?? _player.playing;
+    final playing = forcePlaying ?? (_isTransitioning ? true : _player.playing);
+    final rawState = _player.processingState;
+    // Never emit AudioProcessingState.idle while transitioning between tracks:
+    // Android AudioService treats ready->idle transitions as stop(), dropping the
+    // foreground service and WakeLock during background/screen-off track changes.
+    final processingState = forceBuffering
+        ? AudioProcessingState.loading
+        : (_isTransitioning && rawState == ProcessingState.idle)
+        ? AudioProcessingState.loading
+        : switch (rawState) {
+            ProcessingState.idle => AudioProcessingState.idle,
+            ProcessingState.loading => AudioProcessingState.loading,
+            ProcessingState.buffering => AudioProcessingState.buffering,
+            ProcessingState.ready => AudioProcessingState.ready,
+            ProcessingState.completed => AudioProcessingState.completed,
+          };
     playbackState.add(
       playbackState.value.copyWith(
         controls: [
@@ -83,13 +99,7 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
           MediaAction.seekBackward,
         },
         androidCompactActionIndices: const [0, 1, 2],
-        processingState: switch (_player.processingState) {
-          ProcessingState.idle => AudioProcessingState.idle,
-          ProcessingState.loading => AudioProcessingState.loading,
-          ProcessingState.buffering => AudioProcessingState.buffering,
-          ProcessingState.ready => AudioProcessingState.ready,
-          ProcessingState.completed => AudioProcessingState.completed,
-        },
+        processingState: processingState,
         playing: playing,
         updatePosition: _player.position,
         bufferedPosition: _player.bufferedPosition,
@@ -125,8 +135,10 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
   Future<void> loadAndPlayItem(PlayableItem item) async {
     _externalActive = false;
     _lastExternalMediaKey = null;
+    _isTransitioning = true;
     final uri = _resolveUri(item);
     if (uri == null) {
+      _isTransitioning = false;
       throw StateError('No playable URI for "${item.title}".');
     }
 
@@ -139,6 +151,8 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
       artUri: item.artworkUrl != null ? Uri.tryParse(item.artworkUrl!) : null,
     );
     mediaItem.add(tag);
+    // Keep foreground service + WakeLock continuous across track transitions.
+    _emitPlaybackState(forcePlaying: true, forceBuffering: true);
 
     try {
       final isYoutubeHttp =
@@ -159,6 +173,7 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
       // just_audio's play() completes only when the track finishes/pauses.
       // Fire without awaiting completion so PlayerNotifier persists session,
       // starts history, and notifies AudioService immediately.
+      _isTransitioning = false;
       _emitPlaybackState(forcePlaying: true);
       unawaited(
         _player.play().catchError((Object e) {
@@ -166,6 +181,7 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
         }),
       );
     } catch (_) {
+      _isTransitioning = false;
       rethrow;
     }
   }
