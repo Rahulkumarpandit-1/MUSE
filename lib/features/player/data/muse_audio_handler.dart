@@ -9,6 +9,7 @@ import 'package:just_audio/just_audio.dart';
 import '../../../data/models/music_source.dart';
 import '../domain/playback_models.dart' hide PlayerState;
 import 'audio_engine.dart';
+import 'youtube_audio_proxy.dart';
 
 /// `audio_service` handler wrapping `just_audio`'s [AudioPlayer].
 ///
@@ -140,13 +141,17 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
     mediaItem.add(tag);
 
     try {
+      final isYoutubeHttp =
+          item.providerType == MusicProviderType.youtube &&
+          uri.scheme.startsWith('http');
+      final effectiveUri = isYoutubeHttp
+          ? await YouTubeAudioProxy.instance.proxiedUri(uri)
+          : uri;
+
       try {
-        await _player.setAudioSource(AudioSource.uri(uri, tag: tag));
+        await _player.setAudioSource(AudioSource.uri(effectiveUri, tag: tag));
       } catch (_) {
-        final isHttpYoutube =
-            item.providerType == MusicProviderType.youtube &&
-            uri.scheme.startsWith('http');
-        if (!isHttpYoutube) rethrow;
+        if (!isYoutubeHttp) rethrow;
         await _player.setAudioSource(
           AudioSource.uri(uri, tag: tag, headers: _youtubeStreamHeaders),
         );
@@ -160,8 +165,7 @@ class MuseAudioHandler extends BaseAudioHandler with SeekHandler {
           _errorController.add(_humanizeError(e));
         }),
       );
-    } catch (e) {
-      _errorController.add(_humanizeError(e));
+    } catch (_) {
       rethrow;
     }
   }

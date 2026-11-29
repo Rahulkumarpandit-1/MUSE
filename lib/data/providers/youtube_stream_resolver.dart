@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:youtube_explode_dart/youtube_explode_dart.dart' as yte;
 
+import '../../features/player/data/youtube_audio_proxy.dart';
+
 /// A resolved direct audio stream URL with metadata.
 class ResolvedStream {
   const ResolvedStream({
@@ -118,7 +120,7 @@ class YouTubeStreamResolver {
               ytClients: attempt.clients,
               requireWatchPage: attempt.watchPage,
             )
-            .timeout(const Duration(seconds: 8));
+            .timeout(const Duration(seconds: 12));
 
         final chosen = _pickBestStream(manifest);
         if (chosen != null) {
@@ -149,6 +151,13 @@ class YouTubeStreamResolver {
       _cache.remove(_cache.keys.first);
     }
     _cache[videoId] = stream;
+    YouTubeAudioProxy.instance.rememberStreamMetadata(
+      stream.url,
+      totalBytes: stream.size,
+      contentType: stream.codec != null && stream.codec!.contains('opus')
+          ? 'audio/webm'
+          : 'audio/mp4',
+    );
   }
 
   ResolvedStream? _pickBestStream(yte.StreamManifest manifest) {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,6 +12,7 @@ import 'package:muse/data/models/track.dart';
 import 'package:muse/data/providers/lyrics_provider.dart';
 import 'package:muse/data/providers/youtube_stream_resolver.dart';
 import 'package:muse/features/player/data/audio_engine.dart';
+import 'package:muse/features/player/data/youtube_audio_proxy.dart';
 import 'package:muse/features/player/domain/playback_models.dart';
 import 'package:muse/features/player/presentation/now_playing_screen.dart';
 import 'package:muse/features/player/presentation/player_controller.dart';
@@ -888,6 +890,81 @@ void main() {
         state = container.read(playerProvider);
         expect(state.activeBackend, ActivePlayerBackend.youtubeEmbedded);
         expect(state.currentItem?.supportsBackgroundPlayback, isFalse);
+      },
+    );
+
+    test(
+      'YouTubeAudioProxy translates unbounded GET and Range seeks into bounded upstream ranges',
+      () async {
+        final prevOverrides = HttpOverrides.current;
+        HttpOverrides.global = null;
+        addTearDown(() async {
+          HttpOverrides.global = prevOverrides;
+          await YouTubeAudioProxy.instance.dispose();
+        });
+        final upstreamRequests = <String>[];
+        final payload = List<int>.generate(1024, (i) => i % 251);
+        final upstream = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => upstream.close(force: true));
+
+        unawaited(() async {
+          await for (final req in upstream) {
+            final rangeHdr = req.headers.value(HttpHeaders.rangeHeader);
+            upstreamRequests.add(rangeHdr ?? 'none');
+            if (rangeHdr == null || !rangeHdr.startsWith('bytes=')) {
+              req.response.statusCode = HttpStatus.forbidden;
+              await req.response.close();
+              continue;
+            }
+            final parts = rangeHdr.substring(6).split('-');
+            final start = int.parse(parts[0]);
+            final end = int.parse(parts[1]).clamp(start, payload.length - 1);
+            req.response.statusCode = HttpStatus.partialContent;
+            req.response.headers.set(
+              HttpHeaders.contentTypeHeader,
+              'audio/mp4',
+            );
+            req.response.headers.set(
+              HttpHeaders.contentRangeHeader,
+              'bytes $start-$end/${payload.length}',
+            );
+            req.response.contentLength = end - start + 1;
+            req.response.add(payload.sublist(start, end + 1));
+            await req.response.close();
+          }
+        }());
+
+        final upstreamUri = Uri.parse(
+          'http://127.0.0.1:${upstream.port}/videoplayback?mime=audio/mp4',
+        );
+        YouTubeAudioProxy.instance.rememberStreamMetadata(
+          upstreamUri.toString(),
+          totalBytes: payload.length,
+          contentType: 'audio/mp4',
+        );
+        final proxied = await YouTubeAudioProxy.instance.proxiedUri(
+          upstreamUri,
+        );
+
+        // 1. Unbounded GET (as sent by ExoPlayer) succeeds via bounded upstream Range.
+        final client = HttpClient();
+        addTearDown(() => client.close(force: true));
+        final req1 = await client.getUrl(proxied);
+        final res1 = await req1.close();
+        expect(res1.statusCode, HttpStatus.ok);
+        final bytes1 = await res1.expand((e) => e).toList();
+        expect(bytes1, payload);
+
+        // 2. Open-ended Range seek (`bytes=400-`) returns exact tail slice.
+        final req2 = await client.getUrl(proxied);
+        req2.headers.set(HttpHeaders.rangeHeader, 'bytes=400-');
+        final res2 = await req2.close();
+        expect(res2.statusCode, HttpStatus.partialContent);
+        final bytes2 = await res2.expand((e) => e).toList();
+        expect(bytes2, payload.sublist(400));
+
+        expect(upstreamRequests, contains('bytes=0-1023'));
+        expect(upstreamRequests, contains('bytes=400-1023'));
       },
     );
   });
