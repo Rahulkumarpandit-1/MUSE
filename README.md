@@ -2,8 +2,8 @@
 
 <br />
 
-![Version](https://img.shields.io/badge/v1.0.0%2B25-1F2330?style=for-the-badge)
-![Updated](https://img.shields.io/badge/Updated_Nov_2026-1F2330?style=for-the-badge)
+![Version](https://img.shields.io/badge/v1.0.0%2B26-1F2330?style=for-the-badge)
+![Updated](https://img.shields.io/badge/Updated_Dec_2026-1F2330?style=for-the-badge)
 ![Free & Ad-Free](https://img.shields.io/badge/Free_%C2%B7_Ad--Free-0F5132?style=for-the-badge)
 
 # **MUSE**
