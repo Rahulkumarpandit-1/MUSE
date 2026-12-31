@@ -4,18 +4,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MUSE — Personal Music & Live Radio</title>
+  <title>ZubiVerse — Music Inspired by Assam</title>
+  <meta name="description" content="Download ZubiVerse — a clean, ad-free music player celebrating Assamese classics, Zubeen Garg essentials, Hindi, Punjabi, and global hits." />
   <style>
     :root {
-      --bg: #07080d;
-      --surface: rgba(24, 27, 38, 0.72);
-      --border: rgba(255, 255, 255, 0.09);
-      --text: #f3f5fa;
-      --muted: #98a0b5;
-      --pill-bg: rgba(148, 163, 184, 0.12);
-      --green-bg: rgba(16, 185, 129, 0.16);
-      --green-fg: #34d399;
-      --accent: #6366f1;
+      --bg: #07070b;
+      --surface: rgba(20, 21, 29, 0.78);
+      --surface-hover: rgba(28, 30, 42, 0.88);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-gold: rgba(245, 158, 11, 0.34);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --subtle: #64748b;
+      --gold: #f59e0b;
+      --gold-light: #fcd34d;
+      --emerald: #34d399;
     }
 
     * {
@@ -31,130 +34,236 @@
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
       background:
-        radial-gradient(ellipse 85% 48% at 50% 0%, rgba(56, 72, 112, 0.34), transparent 72%),
+        radial-gradient(ellipse 90% 48% at 50% -10%, rgba(217, 119, 6, 0.24), transparent 68%),
+        radial-gradient(circle at 82% 28%, rgba(244, 63, 94, 0.08), transparent 40%),
+        radial-gradient(circle at 15% 42%, rgba(56, 189, 248, 0.06), transparent 42%),
         var(--bg);
       color: var(--text);
       min-height: 100vh;
-      line-height: 1.6;
+      line-height: 1.55;
       -webkit-font-smoothing: antialiased;
     }
 
     header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      background: rgba(7, 7, 11, 0.76);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .nav {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 14px 22px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 18px 24px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
-      backdrop-filter: blur(12px);
-      position: sticky;
-      top: 0;
-      background: rgba(7, 8, 13, 0.78);
-      z-index: 10;
     }
 
-    .nav-icon {
-      color: var(--muted);
+    .nav-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
       text-decoration: none;
-      font-size: 14px;
-      font-weight: 500;
-    }
-
-    .nav-icon:hover {
       color: var(--text);
+      font-weight: 700;
+      font-size: 0.98rem;
+      letter-spacing: 0.02em;
     }
 
-    .brand-mark {
-      width: 36px;
-      height: 36px;
+    .logo-ring {
+      width: 34px;
+      height: 34px;
       border-radius: 50%;
-      background: linear-gradient(145deg, #1b1f2e, #0d0f17);
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: linear-gradient(145deg, #241b12, #0d0e14);
+      border: 1px solid var(--border-gold);
+      box-shadow: 0 0 24px rgba(245, 158, 11, 0.22);
       display: grid;
       place-items: center;
     }
 
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 500;
+      transition: color 0.15s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
     .hero {
-      max-width: 720px;
+      max-width: 780px;
       margin: 0 auto;
-      padding: 84px 24px 64px;
+      padding: 76px 22px 54px;
       text-align: center;
     }
 
-    .pills {
+    .badges {
       display: flex;
       flex-wrap: wrap;
       justify-content: center;
-      gap: 10px;
-      margin-bottom: 28px;
+      gap: 8px;
+      margin-bottom: 26px;
     }
 
-    .pill {
-      padding: 6px 14px;
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 13px;
       border-radius: 999px;
-      font-size: 13px;
-      font-weight: 500;
-      background: var(--pill-bg);
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      background: rgba(255, 255, 255, 0.06);
       color: #cbd5e1;
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      border: 1px solid var(--border);
     }
 
-    .pill.green {
-      background: var(--green-bg);
-      color: var(--green-fg);
-      border-color: rgba(52, 211, 153, 0.25);
+    .badge.gold {
+      background: rgba(245, 158, 11, 0.13);
+      color: var(--gold-light);
+      border-color: rgba(245, 158, 11, 0.28);
+    }
+
+    .badge.green {
+      background: rgba(16, 185, 129, 0.12);
+      color: var(--emerald);
+      border-color: rgba(52, 211, 153, 0.26);
     }
 
     h1 {
-      font-size: clamp(3.1rem, 11vw, 5.2rem);
+      font-size: clamp(3.3rem, 11vw, 5.6rem);
       font-weight: 800;
-      letter-spacing: -0.04em;
-      line-height: 1.05;
-      background: linear-gradient(180deg, #b8c6e0 0%, #7d8da8 100%);
+      letter-spacing: -0.045em;
+      line-height: 1.02;
+      background: linear-gradient(180deg, #ffffff 0%, #fde68a 58%, #f59e0b 100%);
       -webkit-background-clip: text;
       -webkit-text-fill-color: transparent;
-      margin-bottom: 18px;
+      margin-bottom: 16px;
     }
 
-    .lead {
-      font-size: clamp(1.15rem, 3.4vw, 1.45rem);
+    .tagline {
+      font-size: clamp(1.1rem, 3.2vw, 1.38rem);
       font-weight: 500;
-      color: var(--text);
-      margin-bottom: 18px;
+      color: #e2e8f0;
+      margin-bottom: 14px;
     }
 
     .sub {
       color: var(--muted);
-      font-size: 1rem;
+      font-size: 0.98rem;
       max-width: 540px;
-      margin: 0 auto 44px;
+      margin: 0 auto 34px;
     }
 
-    .scroll-hint {
+    .hero-cta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .btn {
       display: inline-flex;
-      flex-direction: column;
       align-items: center;
-      gap: 10px;
+      justify-content: center;
+      gap: 8px;
+      padding: 13px 22px;
+      border-radius: 13px;
       text-decoration: none;
-      color: var(--muted);
-      font-size: 12px;
-      letter-spacing: 0.14em;
-      text-transform: uppercase;
+      font-weight: 600;
+      font-size: 0.94rem;
+      cursor: pointer;
+      border: 1px solid transparent;
+      font-family: inherit;
+      transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
     }
 
-    .scroll-hint:hover {
+    .btn:hover {
+      transform: translateY(-2px);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #fbbf24, #d97706);
+      color: #0b0b0f;
+      box-shadow: 0 12px 34px rgba(245, 158, 11, 0.28);
+    }
+
+    .btn-primary:hover {
+      box-shadow: 0 16px 40px rgba(245, 158, 11, 0.36);
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.06);
       color: var(--text);
+      border-color: var(--border);
     }
 
-    .section {
-      max-width: 820px;
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.11);
+    }
+
+    .upgrade-note {
+      font-size: 0.82rem;
+      color: var(--subtle);
+    }
+
+    .upgrade-note strong {
+      color: #cbd5e1;
+      font-weight: 600;
+    }
+
+    .container {
+      max-width: 920px;
       margin: 0 auto;
-      padding: 40px 24px 72px;
+      padding: 20px 22px 64px;
+    }
+
+    .features {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-bottom: 42px;
+    }
+
+    .feat {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+
+    .feat-title {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .feat-desc {
+      font-size: 0.82rem;
+      color: var(--muted);
     }
 
     .cards {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
       gap: 16px;
+      margin-bottom: 24px;
     }
 
     .card {
@@ -165,171 +274,262 @@
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 16px;
+      gap: 18px;
+      transition: border-color 0.18s ease, background 0.18s ease;
+    }
+
+    .card:hover {
+      border-color: rgba(255, 255, 255, 0.14);
+      background: var(--surface-hover);
+    }
+
+    .card.featured {
+      border-color: var(--border-gold);
+      box-shadow: 0 0 42px rgba(245, 158, 11, 0.08);
     }
 
     .card h2 {
-      font-size: 1.15rem;
-      font-weight: 600;
+      font-size: 1.12rem;
+      font-weight: 650;
       margin-bottom: 6px;
     }
 
     .card p {
       color: var(--muted);
-      font-size: 0.92rem;
+      font-size: 0.89rem;
     }
 
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      padding: 12px 18px;
-      border-radius: 12px;
-      text-decoration: none;
-      font-weight: 600;
-      font-size: 0.94rem;
-      transition: transform 0.15s ease, opacity 0.15s ease;
+    .meta {
+      display: inline-block;
+      margin-top: 8px;
+      font-size: 0.78rem;
+      color: var(--subtle);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
 
-    .btn:hover {
-      transform: translateY(-1px);
-      opacity: 0.94;
+    .steps {
+      margin-top: 8px;
+      padding: 18px 22px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-bottom: 28px;
     }
 
-    .btn-primary {
-      background: #f3f5fa;
-      color: #090b10;
+    .step {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
     }
 
-    .btn-secondary {
-      background: rgba(255, 255, 255, 0.08);
+    .step-num {
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
+      border-radius: 50%;
+      background: rgba(245, 158, 11, 0.16);
+      color: var(--gold-light);
+      font-size: 0.78rem;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+    }
+
+    .step-text {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .step-text strong {
       color: var(--text);
-      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-weight: 600;
+    }
+
+    .disclaimer {
+      padding: 13px 18px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      color: var(--subtle);
+      font-size: 0.8rem;
+      text-align: center;
     }
 
     footer {
       text-align: center;
-      color: var(--muted);
-      font-size: 0.85rem;
-      padding: 28px 24px 48px;
+      color: var(--subtle);
+      font-size: 0.82rem;
+      padding: 26px 22px 44px;
       border-top: 1px solid rgba(255, 255, 255, 0.06);
     }
 
     footer a {
-      color: var(--text);
+      color: #cbd5e1;
       text-decoration: none;
+    }
+
+    footer a:hover {
+      color: var(--gold-light);
     }
   </style>
 </head>
 
 <body>
   <header>
-    <a class="nav-icon" href="#downloads">Downloads</a>
-    <div class="brand-mark" aria-label="MUSE">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#f3f5fa" stroke-width="2.2"
-        stroke-linecap="round" stroke-linejoin="round">
-        <path d="M9 18V5l12-2v13"></path>
-        <circle cx="6" cy="18" r="3"></circle>
-        <circle cx="18" cy="16" r="3"></circle>
-      </svg>
-    </div>
-    <a class="nav-icon" href="https://github.com/Rahulkumarpandit-1/MUSE">GitHub</a>
+    <nav class="nav">
+      <a class="nav-brand" href="#">
+        <span class="logo-ring" aria-hidden="true">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fcd34d" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 18V5l12-2v13"></path>
+            <circle cx="6" cy="18" r="3"></circle>
+            <circle cx="18" cy="16" r="3"></circle>
+          </svg>
+        </span>
+        <span>ZubiVerse</span>
+      </a>
+      <div class="nav-links">
+        <a href="#downloads">Downloads</a>
+        <a href="#community">Support</a>
+        <a href="https://github.com/Rahulkumarpandit-1/ZubiVerse">GitHub</a>
+      </div>
+    </nav>
   </header>
 
   <main>
     <section class="hero">
-      <div class="pills">
-        <span class="pill" id="version-pill">v1.0.0+26</span>
-        <span class="pill">Updated Dec 2026</span>
-        <span class="pill green">Free &amp; Ad-Free</span>
+      <div class="badges">
+        <span class="badge" id="version-pill">v2.0.0+27</span>
+        <span class="badge gold">Assamese &amp; Global</span>
+        <span class="badge green">Free &amp; Ad-Free</span>
       </div>
-      <h1>MUSE</h1>
-      <p class="lead">A clean, personal music app</p>
+      <h1>ZubiVerse</h1>
+      <p class="tagline">Music inspired by Assam. Built for everyone.</p>
       <p class="sub">
-        Stream full-length songs, auto-updating editorial playlists, synced lyrics, and live radio — crafted for
-        Android, iPhone, and Desktop.
+        Zubeen Garg essentials, Assamese classics, Hindi, Punjabi, and global hits — with synced lyrics and live radio.
       </p>
-      <p class="sub" style="margin-bottom: 36px;">
-        Scroll below to see platform downloads and installation steps.
+      <div class="hero-cta">
+        <a class="btn btn-primary" href="https://github.com/Rahulkumarpandit-1/ZubiVerse/raw/main/zubiverse.apk">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          Download Android APK
+        </a>
+        <a class="btn btn-secondary"
+          href="https://github.com/Rahulkumarpandit-1/ZubiVerse/releases/download/ios-latest/ZubiVerse.ipa">
+          iPhone (IPA)
+        </a>
+      </div>
+      <p class="upgrade-note">
+        <strong>Upgrading from MUSE?</strong> Uninstall old MUSE once (new release key). Future updates install in-place.
       </p>
-      <a class="scroll-hint" href="#downloads">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-          stroke-linecap="round" stroke-linejoin="round">
-          <polyline points="6 9 12 15 18 9"></polyline>
-        </svg>
-        <span>Scroll down to download</span>
-      </a>
     </section>
 
-    <section id="downloads" class="section">
-      <div class="cards">
-        <article class="card">
+    <div class="container">
+      <div class="features">
+        <div class="feat">
+          <div class="feat-title">Assamese-First, Global Always</div>
+          <div class="feat-desc">Assamese, Hindi, English, or Mixed — switch anytime in Settings.</div>
+        </div>
+        <div class="feat">
+          <div class="feat-title">Optional Singer Picker</div>
+          <div class="feat-desc">Select favorite artists on launch, or skip straight to Home.</div>
+        </div>
+        <div class="feat">
+          <div class="feat-title">Fast &amp; Ad-Free</div>
+          <div class="feat-desc">Parallel search, background audio, live radio &amp; synced lyrics.</div>
+        </div>
+        <div class="feat">
+          <div class="feat-title">Your Library</div>
+          <div class="feat-desc">Playlists, likes, local audio import &amp; JSON backup.</div>
+        </div>
+      </div>
+
+      <section id="downloads" class="cards">
+        <article class="card featured">
           <div>
             <h2>Android APK</h2>
-            <p>Latest release binary (<code>muse.apk</code>, arm64-v8a) ready for direct install.</p>
+            <p>Signed release package ready to install on modern 64-bit Android phones.</p>
+            <span class="meta">zubiverse.apk · arm64-v8a · ~24.7 MB</span>
           </div>
-          <a class="btn btn-primary" href="https://github.com/Rahulkumarpandit-1/MUSE/raw/main/muse.apk">
-            Download muse.apk
+          <a class="btn btn-primary" href="https://github.com/Rahulkumarpandit-1/ZubiVerse/raw/main/zubiverse.apk">
+            Download zubiverse.apk
           </a>
         </article>
 
         <article class="card">
           <div>
             <h2>iPhone (iOS) IPA</h2>
-            <p>Unsigned <code>MUSE.ipa</code> build for sideloading via Sideloadly using your Apple ID.</p>
+            <p>Unsigned IPA build for sideloading via Sideloadly using your Apple ID.</p>
+            <span class="meta">ZubiVerse.ipa · Unsigned</span>
           </div>
           <a class="btn btn-secondary"
-            href="https://github.com/Rahulkumarpandit-1/MUSE/releases/download/ios-latest/MUSE.ipa">
-            Download MUSE.ipa
+            href="https://github.com/Rahulkumarpandit-1/ZubiVerse/releases/download/ios-latest/ZubiVerse.ipa">
+            Download ZubiVerse.ipa
           </a>
         </article>
+      </section>
 
-        <article class="card">
-          <div>
-            <h2>GitHub Release Files</h2>
-            <p>Access the latest app packages directly on GitHub.</p>
-          </div>
-          <a class="btn btn-secondary" href="https://github.com/Rahulkumarpandit-1/MUSE/blob/main/muse.apk">
-            Open muse.apk on GitHub
-          </a>
-        </article>
+      <div class="steps">
+        <div class="step">
+          <span class="step-num">1</span>
+          <div class="step-text"><strong>Download APK</strong><br />Tap the gold button above to save <code>zubiverse.apk</code>.</div>
+        </div>
+        <div class="step">
+          <span class="step-num">2</span>
+          <div class="step-text"><strong>Allow &amp; Install</strong><br />Open the file and allow installs from your browser once.</div>
+        </div>
+        <div class="step">
+          <span class="step-num">3</span>
+          <div class="step-text"><strong>Pick Your Vibe</strong><br />Choose Assamese, Hindi, English, or All and start listening.</div>
+        </div>
       </div>
-    </section>
 
-    <section id="community" class="section" style="padding-top: 0;">
-      <div class="cards">
+      <section id="community" class="cards">
         <article class="card">
           <div>
-            <h2>Share MUSE</h2>
-            <p>Enjoying ad-free listening? Send the official download link to friends on Android or iPhone.</p>
+            <h2>Share ZubiVerse</h2>
+            <p>Love the ad-free experience? Send this download page to friends on WhatsApp.</p>
           </div>
-          <button type="button" id="share-muse-btn" class="btn btn-secondary" style="border: 1px solid rgba(255,255,255,0.1); cursor: pointer; font-family: inherit;">
+          <button type="button" id="share-btn" class="btn btn-secondary">
             Share / Copy Link
           </button>
         </article>
 
-        <article class="card" id="support-card">
+        <article class="card">
           <div>
             <h2>Support Updates</h2>
-            <p id="support-desc">MUSE stays 100% free and ad-free. Star the repository or share feedback to help shape new releases.</p>
+            <p id="support-desc">ZubiVerse stays free &amp; ad-free. Voluntary tips help keep updates coming.</p>
           </div>
           <div id="support-actions" style="display: flex; flex-direction: column; gap: 10px;">
-            <a class="btn btn-secondary" href="https://github.com/Rahulkumarpandit-1/MUSE/issues">
-              Send Feedback / Ideas
+            <a class="btn btn-secondary" href="https://github.com/Rahulkumarpandit-1/ZubiVerse/issues">
+              Send Feedback
             </a>
           </div>
         </article>
+      </section>
+
+      <div class="disclaimer">
+        Independent tribute: ZubiVerse is not officially affiliated with, endorsed by, or connected to Zubeen Garg or his estate.
       </div>
-    </section>
+    </div>
   </main>
 
   <footer>
     Built by <a href="https://github.com/Rahulkumarpandit-1">Rahul Kumar</a> ·
-    <a href="https://github.com/Rahulkumarpandit-1/MUSE">Rahulkumarpandit-1/MUSE</a>
+    <a href="https://github.com/Rahulkumarpandit-1/ZubiVerse">GitHub</a> ·
+    <a href="https://github.com/Rahulkumarpandit-1/ZubiVerse/releases">Releases</a> ·
+    <a href="https://github.com/Rahulkumarpandit-1/ZubiVerse/issues">Issues</a>
   </footer>
+
   <script>
-    fetch('https://raw.githubusercontent.com/Rahulkumarpandit-1/MUSE/main/pubspec.yaml')
+    fetch('https://raw.githubusercontent.com/Rahulkumarpandit-1/ZubiVerse/main/pubspec.yaml')
       .then((r) => (r.ok ? r.text() : ''))
       .then((text) => {
         const m = text.match(/^version:\s*([0-9]+\.[0-9]+\.[0-9]+(?:\+[0-9]+)?)/m);
@@ -340,22 +540,21 @@
       })
       .catch(() => { });
 
-    // Non-phone custom UPI alias configuration.
-    const MUSE_SUPPORT_CONFIG = {
+    const SUPPORT_CONFIG = {
       upiId: 'muse.dev@ptaxis',
-      payeeName: 'MUSE',
+      payeeName: 'ZubiVerse',
       kofiUrl: '',
     };
 
     (function initSupportAndShare() {
-      const shareBtn = document.getElementById('share-muse-btn');
+      const shareBtn = document.getElementById('share-btn');
       if (shareBtn) {
         shareBtn.addEventListener('click', async () => {
-          const shareUrl = 'https://rahulkumarpandit-1.github.io/MUSE/';
-          const shareText = 'Check out MUSE — a clean, ad-free personal music & radio player.';
+          const shareUrl = 'https://rahulkumarpandit-1.github.io/ZubiVerse/';
+          const shareText = 'Check out ZubiVerse — a clean, ad-free music player inspired by Assam.';
           if (navigator.share) {
             try {
-              await navigator.share({ title: 'MUSE Music App', text: shareText, url: shareUrl });
+              await navigator.share({ title: 'ZubiVerse', text: shareText, url: shareUrl });
               return;
             } catch (_) { }
           }
@@ -368,47 +567,29 @@
       }
 
       const actions = document.getElementById('support-actions');
-      const desc = document.getElementById('support-desc');
       if (!actions) return;
-
-      const upi = MUSE_SUPPORT_CONFIG.upiId.trim();
-      const kofi = MUSE_SUPPORT_CONFIG.kofiUrl.trim();
-      if (!upi && !kofi) return;
+      const upi = SUPPORT_CONFIG.upiId.trim();
+      if (!upi) return;
 
       actions.innerHTML = '';
-      if (desc) {
-        desc.textContent = 'MUSE is 100% free and ad-free. Voluntary tips directly help fund future updates.';
-      }
-      if (upi) {
-        const upiBtn = document.createElement('a');
-        upiBtn.className = 'btn btn-primary';
-        upiBtn.href = 'upi://pay?pa=' + encodeURIComponent(upi) + '&pn=' + encodeURIComponent(MUSE_SUPPORT_CONFIG.payeeName || 'MUSE') + '&cu=INR&tn=' + encodeURIComponent('Support MUSE');
-        upiBtn.textContent = 'Tip via UPI App';
-        actions.appendChild(upiBtn);
+      const upiBtn = document.createElement('a');
+      upiBtn.className = 'btn btn-primary';
+      upiBtn.href = 'upi://pay?pa=' + encodeURIComponent(upi) + '&pn=' + encodeURIComponent(SUPPORT_CONFIG.payeeName) + '&cu=INR&tn=' + encodeURIComponent('Support ZubiVerse');
+      upiBtn.textContent = 'Tip via UPI App';
+      actions.appendChild(upiBtn);
 
-        const copyUpiBtn = document.createElement('button');
-        copyUpiBtn.type = 'button';
-        copyUpiBtn.className = 'btn btn-secondary';
-        copyUpiBtn.style.cssText = 'border: 1px solid rgba(255,255,255,0.1); cursor: pointer; font-family: inherit;';
-        copyUpiBtn.textContent = 'Copy UPI ID (' + upi + ')';
-        copyUpiBtn.addEventListener('click', async () => {
-          try {
-            await navigator.clipboard.writeText(upi);
-            copyUpiBtn.textContent = 'UPI ID Copied!';
-            setTimeout(() => { copyUpiBtn.textContent = 'Copy UPI ID (' + upi + ')'; }, 2200);
-          } catch (_) { }
-        });
-        actions.appendChild(copyUpiBtn);
-      }
-      if (kofi) {
-        const kofiBtn = document.createElement('a');
-        kofiBtn.className = upi ? 'btn btn-secondary' : 'btn btn-primary';
-        kofiBtn.href = kofi;
-        kofiBtn.target = '_blank';
-        kofiBtn.rel = 'noopener noreferrer';
-        kofiBtn.textContent = 'Support Online';
-        actions.appendChild(kofiBtn);
-      }
+      const copyUpiBtn = document.createElement('button');
+      copyUpiBtn.type = 'button';
+      copyUpiBtn.className = 'btn btn-secondary';
+      copyUpiBtn.textContent = 'Copy UPI (' + upi + ')';
+      copyUpiBtn.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(upi);
+          copyUpiBtn.textContent = 'UPI Copied!';
+          setTimeout(() => { copyUpiBtn.textContent = 'Copy UPI (' + upi + ')'; }, 2200);
+        } catch (_) { }
+      });
+      actions.appendChild(copyUpiBtn);
     })();
   </script>
 </body>
