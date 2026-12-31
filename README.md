@@ -31,7 +31,7 @@
 
 </div>
 
-> **Upgrading from old MUSE?** Uninstall old `MUSE` once before installing `zubiverse.apk` (new release signing key). Future updates install smoothly in-place.
+> **New clean package (`com.zubiverse.app`)** — installs cleanly alongside old MUSE with zero conflicts. Future updates install in-place automatically.
 
 ---
 
