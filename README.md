@@ -13,7 +13,7 @@
 <br />
 
 [![Download Android APK](https://img.shields.io/badge/Download_APK-musify.apk_(Android)-F59E0B?style=for-the-badge&logo=android&logoColor=111827)](https://github.com/Rahulkumarpandit-1/Musify/raw/main/musify.apk)
-[![Open Download Site](https://img.shields.io/badge/Open_Download_Site-Web_Page-27272A?style=for-the-badge&logo=googlechrome&logoColor=white)](https://rahulkumarpandit-1.github.io/Musify/)
+[![Open Download Site](https://img.shields.io/badge/Open_Download_Site-Web_Page-27272A?style=for-the-badge&logo=googlechrome&logoColor=white)](https://rahulkumarpandit-1.github.io/musify/)
 [![Download iOS IPA](https://img.shields.io/badge/Download_IPA-Musify.ipa_(iPhone)-27272A?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Rahulkumarpandit-1/Musify/releases/download/ios-latest/Musify.ipa)
 
 <br />
@@ -46,6 +46,6 @@
 
 <div align="center">
 
-[Download Site](https://rahulkumarpandit-1.github.io/Musify/) · [All Releases](https://github.com/Rahulkumarpandit-1/Musify/releases) · [Feedback](https://github.com/Rahulkumarpandit-1/Musify/issues) · Built by [Rahul Kumar](https://github.com/Rahulkumarpandit-1) · Support UPI: `muse.dev@ptaxis`
+[Download Site](https://rahulkumarpandit-1.github.io/musify/) · [All Releases](https://github.com/Rahulkumarpandit-1/Musify/releases) · [Feedback](https://github.com/Rahulkumarpandit-1/Musify/issues) · Built by [Rahul Kumar](https://github.com/Rahulkumarpandit-1) · Support UPI: `muse.dev@ptaxis`
 
 </div>
