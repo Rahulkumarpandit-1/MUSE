@@ -5,7 +5,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Musify — Fast, Ad-Free Music Player</title>
-  <meta name="description" content="Download Musify — a clean, fast, ad-free music player with Assamese, Hindi, Punjabi, and global hits, synced lyrics, and live radio." />
+  <meta name="description"
+    content="Download Musify — a clean, fast, ad-free music player with Assamese, Hindi, Punjabi, and global hits, synced lyrics, and live radio." />
   <style>
     :root {
       --bg: #07070b;
@@ -20,8 +21,15 @@
       --emerald: #34d399;
     }
 
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    html { scroll-behavior: smooth; }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
 
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
@@ -77,77 +85,274 @@
       place-items: center;
     }
 
-    .nav-links { display: flex; align-items: center; gap: 20px; }
-    .nav-links a { color: var(--muted); text-decoration: none; font-size: 0.88rem; font-weight: 500; transition: color 0.15s ease; }
-    .nav-links a:hover { color: var(--text); }
-
-    .hero { max-width: 780px; margin: 0 auto; padding: 76px 22px 54px; text-align: center; }
-    .badges { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 26px; }
-    .badge {
-      display: inline-flex; align-items: center; gap: 6px; padding: 5px 13px; border-radius: 999px;
-      font-size: 0.78rem; font-weight: 600; letter-spacing: 0.02em;
-      background: rgba(255, 255, 255, 0.06); color: #cbd5e1; border: 1px solid var(--border);
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
     }
-    .badge.gold { background: rgba(245, 158, 11, 0.13); color: var(--gold-light); border-color: rgba(245, 158, 11, 0.28); }
-    .badge.green { background: rgba(16, 185, 129, 0.12); color: var(--emerald); border-color: rgba(52, 211, 153, 0.26); }
+
+    .nav-links a {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.88rem;
+      font-weight: 500;
+      transition: color 0.15s ease;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+    }
+
+    .hero {
+      max-width: 780px;
+      margin: 0 auto;
+      padding: 76px 22px 54px;
+      text-align: center;
+    }
+
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 26px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 13px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      background: rgba(255, 255, 255, 0.06);
+      color: #cbd5e1;
+      border: 1px solid var(--border);
+    }
+
+    .badge.gold {
+      background: rgba(245, 158, 11, 0.13);
+      color: var(--gold-light);
+      border-color: rgba(245, 158, 11, 0.28);
+    }
+
+    .badge.green {
+      background: rgba(16, 185, 129, 0.12);
+      color: var(--emerald);
+      border-color: rgba(52, 211, 153, 0.26);
+    }
 
     h1 {
-      font-size: clamp(3.3rem, 11vw, 5.6rem); font-weight: 800; letter-spacing: -0.045em; line-height: 1.02;
+      font-size: clamp(3.3rem, 11vw, 5.6rem);
+      font-weight: 800;
+      letter-spacing: -0.045em;
+      line-height: 1.02;
       background: linear-gradient(180deg, #ffffff 0%, #fde68a 58%, #f59e0b 100%);
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent; margin-bottom: 16px;
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 16px;
     }
 
-    .tagline { font-size: clamp(1.1rem, 3.2vw, 1.38rem); font-weight: 500; color: #e2e8f0; margin-bottom: 14px; }
-    .sub { color: var(--muted); font-size: 0.98rem; max-width: 540px; margin: 0 auto 34px; }
-    .hero-cta { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+    .tagline {
+      font-size: clamp(1.1rem, 3.2vw, 1.38rem);
+      font-weight: 500;
+      color: #e2e8f0;
+      margin-bottom: 14px;
+    }
+
+    .sub {
+      color: var(--muted);
+      font-size: 0.98rem;
+      max-width: 540px;
+      margin: 0 auto 34px;
+    }
+
+    .hero-cta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+    }
 
     .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 13px 22px;
-      border-radius: 13px; text-decoration: none; font-weight: 600; font-size: 0.94rem; cursor: pointer;
-      border: 1px solid transparent; font-family: inherit;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 13px 22px;
+      border-radius: 13px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.94rem;
+      cursor: pointer;
+      border: 1px solid transparent;
+      font-family: inherit;
       transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
     }
-    .btn:hover { transform: translateY(-2px); }
-    .btn-primary { background: linear-gradient(135deg, #fbbf24, #d97706); color: #0b0b0f; box-shadow: 0 12px 34px rgba(245, 158, 11, 0.28); }
-    .btn-primary:hover { box-shadow: 0 16px 40px rgba(245, 158, 11, 0.36); }
-    .btn-secondary { background: rgba(255, 255, 255, 0.06); color: var(--text); border-color: var(--border); }
-    .btn-secondary:hover { background: rgba(255, 255, 255, 0.11); }
 
-    .container { max-width: 920px; margin: 0 auto; padding: 20px 22px 64px; }
-    .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-bottom: 42px; }
-    .feat { background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 14px; padding: 16px 18px; }
-    .feat-title { font-size: 0.9rem; font-weight: 600; color: var(--text); margin-bottom: 4px; }
-    .feat-desc { font-size: 0.82rem; color: var(--muted); }
+    .btn:hover {
+      transform: translateY(-2px);
+    }
 
-    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .btn-primary {
+      background: linear-gradient(135deg, #fbbf24, #d97706);
+      color: #0b0b0f;
+      box-shadow: 0 12px 34px rgba(245, 158, 11, 0.28);
+    }
+
+    .btn-primary:hover {
+      box-shadow: 0 16px 40px rgba(245, 158, 11, 0.36);
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.11);
+    }
+
+    .container {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 20px 22px 64px;
+    }
+
+    .features {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+      margin-bottom: 42px;
+    }
+
+    .feat {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+
+    .feat-title {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--text);
+      margin-bottom: 4px;
+    }
+
+    .feat-desc {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      margin-bottom: 24px;
+    }
+
     .card {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 24px;
-      display: flex; flex-direction: column; justify-content: space-between; gap: 18px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
       transition: border-color 0.18s ease, background 0.18s ease;
     }
-    .card:hover { border-color: rgba(255, 255, 255, 0.14); background: var(--surface-hover); }
-    .card.featured { border-color: var(--border-gold); box-shadow: 0 0 42px rgba(245, 158, 11, 0.08); }
-    .card h2 { font-size: 1.12rem; font-weight: 650; margin-bottom: 6px; }
-    .card p { color: var(--muted); font-size: 0.89rem; }
-    .meta { display: inline-block; margin-top: 8px; font-size: 0.78rem; color: var(--subtle); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    .card:hover {
+      border-color: rgba(255, 255, 255, 0.14);
+      background: var(--surface-hover);
+    }
+
+    .card.featured {
+      border-color: var(--border-gold);
+      box-shadow: 0 0 42px rgba(245, 158, 11, 0.08);
+    }
+
+    .card h2 {
+      font-size: 1.12rem;
+      font-weight: 650;
+      margin-bottom: 6px;
+    }
+
+    .card p {
+      color: var(--muted);
+      font-size: 0.89rem;
+    }
+
+    .meta {
+      display: inline-block;
+      margin-top: 8px;
+      font-size: 0.78rem;
+      color: var(--subtle);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
 
     .steps {
-      margin-top: 8px; padding: 18px 22px; border-radius: 16px;
-      background: rgba(255, 255, 255, 0.025); border: 1px solid rgba(255, 255, 255, 0.06);
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 28px;
+      margin-top: 8px;
+      padding: 18px 22px;
+      border-radius: 16px;
+      background: rgba(255, 255, 255, 0.025);
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 16px;
+      margin-bottom: 28px;
     }
-    .step { display: flex; gap: 12px; align-items: flex-start; }
-    .step-num {
-      width: 24px; height: 24px; flex-shrink: 0; border-radius: 50%;
-      background: rgba(245, 158, 11, 0.16); color: var(--gold-light);
-      font-size: 0.78rem; font-weight: 700; display: grid; place-items: center;
-    }
-    .step-text { font-size: 0.85rem; color: var(--muted); }
-    .step-text strong { color: var(--text); font-weight: 600; }
 
-    footer { text-align: center; color: var(--subtle); font-size: 0.82rem; padding: 26px 22px 44px; border-top: 1px solid rgba(255, 255, 255, 0.06); }
-    footer a { color: #cbd5e1; text-decoration: none; }
-    footer a:hover { color: var(--gold-light); }
+    .step {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+
+    .step-num {
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
+      border-radius: 50%;
+      background: rgba(245, 158, 11, 0.16);
+      color: var(--gold-light);
+      font-size: 0.78rem;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+    }
+
+    .step-text {
+      font-size: 0.85rem;
+      color: var(--muted);
+    }
+
+    .step-text strong {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    footer {
+      text-align: center;
+      color: var(--subtle);
+      font-size: 0.82rem;
+      padding: 26px 22px 44px;
+      border-top: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    footer a {
+      color: #cbd5e1;
+      text-decoration: none;
+    }
+
+    footer a:hover {
+      color: var(--gold-light);
+    }
   </style>
 </head>
 
@@ -176,14 +381,15 @@
   <main>
     <section class="hero">
       <div class="badges">
-        <span class="badge" id="version-pill">v2.0.0+30</span>
+        <span class="badge" id="version-pill">v2.0.0+31</span>
         <span class="badge gold">Music · Lyrics · Radio</span>
         <span class="badge green">Free &amp; Ad-Free</span>
       </div>
       <h1>Musify</h1>
       <p class="tagline">Fast, ad-free music built for smooth listening.</p>
       <p class="sub">
-        Unlimited songs across Assamese, Hindi, Punjabi, English, and global charts — with real-time synced lyrics and live radio.
+        Unlimited songs across Assamese, Hindi, Punjabi, English, and global charts — with real-time synced lyrics and
+        live radio.
       </p>
       <div class="hero-cta">
         <a class="btn btn-primary" href="https://github.com/Rahulkumarpandit-1/Musify/raw/main/musify.apk">
@@ -250,15 +456,18 @@
       <div class="steps">
         <div class="step">
           <span class="step-num">1</span>
-          <div class="step-text"><strong>Download APK</strong><br />Tap the button above to save <code>musify.apk</code>.</div>
+          <div class="step-text"><strong>Download APK</strong><br />Tap the button above to save
+            <code>musify.apk</code>.</div>
         </div>
         <div class="step">
           <span class="step-num">2</span>
-          <div class="step-text"><strong>Allow &amp; Install</strong><br />Open the file and allow installs from your browser once.</div>
+          <div class="step-text"><strong>Allow &amp; Install</strong><br />Open the file and allow installs from your
+            browser once.</div>
         </div>
         <div class="step">
           <span class="step-num">3</span>
-          <div class="step-text"><strong>Start Listening</strong><br />Pick your language &amp; favorite singers, or jump straight in.</div>
+          <div class="step-text"><strong>Start Listening</strong><br />Pick your language &amp; favorite singers, or
+            jump straight in.</div>
         </div>
       </div>
 

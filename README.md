@@ -6,7 +6,7 @@
 
 ### Fast, ad-free music, synced lyrics & live radio.
 
-![Version](https://img.shields.io/badge/v2.0.0%2B30-D97706?style=for-the-badge)
+![Version](https://img.shields.io/badge/v2.0.0%2B31-D97706?style=for-the-badge)
 ![Platform](https://img.shields.io/badge/Android_%C2%B7_iOS-18181B?style=for-the-badge)
 ![Free](https://img.shields.io/badge/Free_%C2%B7_Ad--Free-059669?style=for-the-badge)
 
